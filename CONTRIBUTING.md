@@ -7,7 +7,7 @@ esperamos de um pull request e como o projeto está organizado.
 
 | Ferramenta | Versão |
 |---|---|
-| Rust | 1.88 ou mais novo (`rustup update stable`) |
+| Rust | 1.91 ou mais novo (`rustup update stable`) |
 | Node.js | 20 ou mais novo (só para o dashboard) |
 
 ```bash

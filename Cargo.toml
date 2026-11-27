@@ -2,7 +2,7 @@
 name = "ianinja-agenttrace"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.91"
 description = "A caixa-preta dos seus agentes de IA: registra sessões, tira snapshots e restaura o projeto."
 authors = ["IA Ninja"]
 license = "MIT"

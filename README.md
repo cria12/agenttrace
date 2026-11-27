@@ -9,7 +9,7 @@ Veja tudo o que um agente fez no seu projeto e desfaça em um comando.
 [![CI](https://github.com/cria12/agenttrace/actions/workflows/ci.yml/badge.svg)](https://github.com/cria12/agenttrace/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/cria12/agenttrace?sort=semver)](https://github.com/cria12/agenttrace/releases)
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
-![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange.svg)
+![Rust 1.91+](https://img.shields.io/badge/rust-1.91%2B-orange.svg)
 ![100% local](https://img.shields.io/badge/dados-100%25%20locais-2ea44f.svg)
 
 Um produto [IA Ninja](https://github.com/cria12)
@@ -60,7 +60,7 @@ install -m 0755 ianinja-agenttrace-*/ianinja-agenttrace ~/.local/bin/
 
 ### A partir do código
 
-Requisitos: [Rust 1.88+](https://rustup.rs). Para o dashboard web, também é
+Requisitos: [Rust 1.91+](https://rustup.rs). Para o dashboard web, também é
 preciso o Node.js 20+.
 
 ```bash
