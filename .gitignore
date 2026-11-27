@@ -1,0 +1,20 @@
+# Rust
+/target/
+
+# Dashboard
+dashboard/node_modules/
+dashboard/dist/
+dashboard/*.tsbuildinfo
+dashboard/.vite/
+
+# Dados locais do AgentTrace (nunca versionar)
+.agenttrace/
+
+# Editores e SO
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Configuração local do Claude Code
+.claude/settings.local.json

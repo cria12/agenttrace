@@ -1,0 +1,49 @@
+# Exemplo: rodar um agente de IA no CI com o AgentTrace gravando tudo.
+#
+# Copie para .github/workflows/agente.yml no seu projeto e troque o passo
+# "Rodar agente" pelo seu agente. A linha do tempo da sessão vira um
+# artefato do workflow (agenttrace-eventos.jsonl).
+
+name: agente
+
+on:
+  workflow_dispatch:
+    inputs:
+      tarefa:
+        description: Tarefa para o agente
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  agente:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar AgentTrace
+        run: |
+          git clone --depth 1 https://github.com/ianinja/agenttrace /tmp/agenttrace
+          /tmp/agenttrace/install.sh --no-dashboard
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Iniciar AgentTrace
+        run: ianinja-agenttrace init
+
+      - name: Rodar agente
+        env:
+          TAREFA: ${{ inputs.tarefa }}
+        # Troque pelo seu agente. A tarefa vai por variável de ambiente para
+        # não ser interpretada pelo shell.
+        run: ianinja-agenttrace run --agent demo 'echo "tarefa: $TAREFA" && sh /tmp/agenttrace/examples/demo-agent.sh'
+
+      - name: Exportar a linha do tempo
+        if: always()
+        run: ianinja-agenttrace watch --json --all --no-follow -n 100000 > agenttrace-eventos.jsonl
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agenttrace
+          path: agenttrace-eventos.jsonl

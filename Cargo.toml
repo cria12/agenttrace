@@ -1,0 +1,48 @@
+[package]
+name = "ianinja-agenttrace"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A caixa-preta dos seus agentes de IA: registra sessões, tira snapshots e restaura o projeto."
+authors = ["IA Ninja"]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/ianinja/agenttrace"
+documentation = "https://github.com/ianinja/agenttrace/tree/main/docs"
+keywords = ["ai", "agents", "observability", "snapshot", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+include = ["src/**/*", "build.rs", "dashboard/dist/**/*", "README.md", "LICENSE", "CHANGELOG.md"]
+
+[[bin]]
+name = "ianinja-agenttrace"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+axum = "0.8"
+blake3 = "1.8.8"
+clap = { version = "4.6.10", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+notify = "9"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+similar = "3.2.1"
+tokio = { version = "1.54.1", features = ["rt", "macros", "process", "io-util", "io-std", "sync", "signal", "time", "net"] }
+tower-http = { version = "0.7.1", features = ["trace"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+http-body-util = "0.1.5"
+predicates = "3.1.4"
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "macros", "process", "io-util", "time"] }
+tower = { version = "0.5.3", features = ["util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

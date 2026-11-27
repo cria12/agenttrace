@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "agenttrace-api-demo",
+      "runtimeExecutable": "/home/cria12/Projetos/Ianinja_iacontrolerfile/target/release/ianinja-agenttrace",
+      "runtimeArgs": ["serve", "--path", "/tmp/claude-1001/-home-cria12-Projetos-Ianinja-iacontrolerfile/9da325b6-1ea5-4bb9-9096-874393cf2a28/scratchpad/demo1"],
+      "port": 4545
+    },
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "dashboard", "run", "dev"],
+      "port": 5173
+    }
+  ]
+}

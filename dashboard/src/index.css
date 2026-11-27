@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-canvas: #08080a;
+  --color-surface: #0f0f12;
+  --color-raised: #16161a;
+  --color-line: #1f1f24;
+  --color-line-strong: #2a2a31;
+  --color-fg: #ededf0;
+  --color-muted: #8b8b94;
+  --color-faint: #5a5a63;
+  --color-accent: #7c7cff;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-bad: #f87171;
+
+  --animate-pulse-ring: pulse-ring 2s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+  --animate-fade-in: fade-in 0.35s ease-out both;
+  --animate-slide-in: slide-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-flash: flash 1.2s ease-out both;
+  --animate-blip: blip 0.6s ease-out both;
+  --animate-fresh-dot: fresh-dot 8s ease-in forwards;
+  --animate-bar-in: bar-in 0.4s ease-out both;
+  --animate-scan: scan 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+
+  @keyframes pulse-ring {
+    0% { transform: scale(1); opacity: 0.6; }
+    100% { transform: scale(2.6); opacity: 0; }
+  }
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateY(-6px); background-color: rgb(124 124 255 / 0.14); }
+    60% { opacity: 1; transform: none; }
+    to { opacity: 1; transform: none; background-color: transparent; }
+  }
+  @keyframes flash {
+    0% { color: var(--color-accent); text-shadow: 0 0 18px rgb(124 124 255 / 0.55); }
+    100% { color: inherit; text-shadow: none; }
+  }
+  @keyframes blip {
+    0% { transform: scale(1); opacity: 0.9; }
+    100% { transform: scale(3.2); opacity: 0; }
+  }
+  @keyframes fresh-dot {
+    0%, 70% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  @keyframes scan {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+  @keyframes bar-in {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(1); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@layer base {
+  html { background: var(--color-canvas); color: var(--color-fg); }
+  body {
+    @apply font-sans antialiased;
+    font-feature-settings: "cv11", "ss01";
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -20%, rgb(124 124 255 / 0.10), transparent),
+      radial-gradient(ellipse 50% 30% at 90% 0%, rgb(52 211 153 / 0.05), transparent);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+  ::selection { background: rgb(124 124 255 / 0.35); }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
+}
+
+/* Quem pede menos movimento recebe só as mudanças de cor/opacidade, sem deslocamento. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

@@ -1,0 +1,45 @@
+name: 🐞 Bug
+description: Algo não funcionou como esperado.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por reportar! **Não cole conteúdo de `.agenttrace/`** — ele pode conter segredos do seu projeto.
+  - type: input
+    id: version
+    attributes:
+      label: Versão
+      description: Saída de `ianinja-agenttrace --version`
+      placeholder: ianinja-agenttrace 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Sistema operacional
+      placeholder: Ubuntu 24.04 / macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      placeholder: |
+        1. ianinja-agenttrace init
+        2. ianinja-agenttrace run -- ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: O que você esperava e o que aconteceu
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Rode com `RUST_LOG=debug` se possível.
+      render: shell

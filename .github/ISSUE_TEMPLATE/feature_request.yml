@@ -1,0 +1,19 @@
+name: ✨ Sugestão
+description: Ideia para o AgentTrace.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qual problema isso resolve?
+      placeholder: Quando uso o agente X, eu não consigo ver...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Como você imagina a solução?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas que você considerou
