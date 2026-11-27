@@ -6,13 +6,13 @@
 
 Veja tudo o que um agente fez no seu projeto e desfaça em um comando.
 
-[![CI](https://github.com/ianinja/agenttrace/actions/workflows/ci.yml/badge.svg)](https://github.com/ianinja/agenttrace/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/ianinja/agenttrace?sort=semver)](https://github.com/ianinja/agenttrace/releases)
+[![CI](https://github.com/cria12/agenttrace/actions/workflows/ci.yml/badge.svg)](https://github.com/cria12/agenttrace/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/cria12/agenttrace?sort=semver)](https://github.com/cria12/agenttrace/releases)
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 ![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange.svg)
 ![100% local](https://img.shields.io/badge/dados-100%25%20locais-2ea44f.svg)
 
-Um produto [IA Ninja](https://github.com/ianinja)
+Um produto [IA Ninja](https://github.com/cria12)
 
 </div>
 
@@ -50,7 +50,7 @@ ianinja-agenttrace restore      # não gostou? volta tudo
 ### Binário pronto (Linux e macOS)
 
 Baixe o arquivo do seu sistema em
-[Releases](https://github.com/ianinja/agenttrace/releases), extraia e coloque
+[Releases](https://github.com/cria12/agenttrace/releases), extraia e coloque
 `ianinja-agenttrace` em uma pasta do `PATH`:
 
 ```bash
@@ -64,7 +64,7 @@ Requisitos: [Rust 1.88+](https://rustup.rs). Para o dashboard web, também é
 preciso o Node.js 20+.
 
 ```bash
-git clone https://github.com/ianinja/agenttrace
+git clone https://github.com/cria12/agenttrace
 cd agenttrace
 ./install.sh
 ```

@@ -6,7 +6,7 @@ acompanha ao vivo e desfaz o que ele fez.
 ## 1. Instalar
 
 ```bash
-git clone https://github.com/ianinja/agenttrace
+git clone https://github.com/cria12/agenttrace
 cd agenttrace
 ./install.sh
 ```

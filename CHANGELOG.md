@@ -23,5 +23,5 @@ Primeira versão pública.
   embutido no binário, acessível só por `127.0.0.1`.
 - Instalador `install.sh`, CI no GitHub Actions e documentação em `docs/`.
 
-[Não lançado]: https://github.com/ianinja/agenttrace/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/ianinja/agenttrace/releases/tag/v0.1.0
+[Não lançado]: https://github.com/cria12/agenttrace/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/cria12/agenttrace/releases/tag/v0.1.0

@@ -24,7 +24,7 @@ jobs:
 
       - name: Instalar AgentTrace
         run: |
-          git clone --depth 1 https://github.com/ianinja/agenttrace /tmp/agenttrace
+          git clone --depth 1 https://github.com/cria12/agenttrace /tmp/agenttrace
           /tmp/agenttrace/install.sh --no-dashboard
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 

@@ -11,7 +11,7 @@ esperamos de um pull request e como o projeto está organizado.
 | Node.js | 20 ou mais novo (só para o dashboard) |
 
 ```bash
-git clone https://github.com/ianinja/agenttrace
+git clone https://github.com/cria12/agenttrace
 cd agenttrace
 cargo build
 cargo test

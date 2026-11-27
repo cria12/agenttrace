@@ -21,7 +21,7 @@ O AgentTrace roda localmente e guarda cópias do seu projeto em
 ## Como reportar uma vulnerabilidade
 
 **Não abra uma issue pública.** Use o
-[aviso de segurança privado do GitHub](https://github.com/ianinja/agenttrace/security/advisories/new)
+[aviso de segurança privado do GitHub](https://github.com/cria12/agenttrace/security/advisories/new)
 com:
 
 - versão (`ianinja-agenttrace --version`) e sistema operacional;
