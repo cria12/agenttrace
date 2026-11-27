@@ -13,7 +13,7 @@ interface Props {
 
 const STATUS: Record<Connection, { label: string; dot: string; text: string; ring: boolean }> = {
   connecting: { label: 'Conectando', dot: 'bg-faint', text: 'text-muted', ring: false },
-  live: { label: 'Ao vivo', dot: 'bg-ok', text: 'text-ok', ring: true },
+  live: { label: 'Ao vivo', dot: 'bg-accent', text: 'text-accent', ring: true },
   reconnecting: { label: 'Reconectando', dot: 'bg-warn', text: 'text-warn', ring: true },
   offline: { label: 'Offline', dot: 'bg-bad', text: 'text-bad', ring: false },
 }
@@ -23,20 +23,20 @@ export function Header({ health, conn, updatedAt, lastEventAt, activity, now }: 
   const busy = lastEventAt !== null && now - lastEventAt < 4000
 
   return (
-    <header className="sticky top-0 z-20 border-b border-line/80 bg-canvas/70 backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-4 px-6">
+    <header className="sticky top-0 z-20 border-b border-line bg-canvas/80 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-4 px-6">
         <div className="flex items-center gap-3">
           <Logo />
           <div className="flex items-baseline gap-2">
             <span className="text-[13px] font-medium tracking-tight text-muted">IA Ninja</span>
             <span className="text-faint">/</span>
-            <h1 className="text-[15px] font-semibold tracking-tight">AgentTrace</h1>
+            <h1 className="text-[15px] font-semibold tracking-tight text-fg">AgentTrace</h1>
           </div>
         </div>
 
         <div
-          className={`ml-1 flex items-center gap-2 rounded-full border bg-surface px-2.5 py-1 transition-colors duration-500 ${status.text} ${
-            busy ? 'border-ok/40' : 'border-line'
+          className={`ml-1 flex items-center gap-2 rounded-full border bg-surface/70 px-3 py-1 transition-colors duration-500 ${status.text} ${
+            busy ? 'border-accent/50' : 'border-line'
           }`}
           role="status"
           aria-live="polite"
@@ -67,7 +67,7 @@ export function Header({ health, conn, updatedAt, lastEventAt, activity, now }: 
             </span>
           )}
           {health && (
-            <kbd className="rounded-md border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-faint">
+            <kbd className="rounded-md border border-line bg-surface/70 px-1.5 py-0.5 font-mono text-[11px] text-accent/80">
               v{health.version}
             </kbd>
           )}
@@ -91,7 +91,7 @@ function Sparkline({ data }: { data: number[] }) {
         <span
           key={i}
           className={`w-[2px] origin-bottom rounded-full transition-[height] duration-500 ease-out ${
-            n > 0 ? 'bg-ok/80' : 'bg-line-strong'
+            n > 0 ? 'bg-accent/85' : 'bg-line-strong'
           }`}
           style={{ height: n > 0 ? `${Math.max(25, (n / max) * 100)}%` : '2px' }}
         />
@@ -102,7 +102,7 @@ function Sparkline({ data }: { data: number[] }) {
 
 function Logo() {
   return (
-    <div className="grid size-7 place-items-center rounded-lg border border-line-strong bg-gradient-to-b from-raised to-surface shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]">
+    <div className="grid size-8 place-items-center rounded-[10px] border border-accent/25 bg-primary shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]">
       <svg viewBox="0 0 16 16" className="size-4" fill="none" aria-hidden>
         <path
           d="M1.5 8h3l1.5-4 3 8 1.5-4h4"
@@ -113,8 +113,8 @@ function Logo() {
         />
         <defs>
           <linearGradient id="g" x1="0" y1="0" x2="16" y2="0">
-            <stop stopColor="#7c7cff" />
-            <stop offset="1" stopColor="#34d399" />
+            <stop stopColor="#d6e2c4" />
+            <stop offset="1" stopColor="#9cb080" />
           </linearGradient>
         </defs>
       </svg>

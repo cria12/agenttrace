@@ -43,34 +43,35 @@ export function StatCards({ metrics }: { metrics: Metrics | null }) {
 
   return (
     <section aria-label="Métricas" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      {cards.map((c) => (
+      {cards.map((c, i) => (
         <article
           key={c.label}
-          className="group relative overflow-hidden rounded-xl border border-line bg-surface/80 p-4 shadow-[inset_0_1px_0_rgb(255_255_255/0.03)] transition-colors hover:border-line-strong"
+          style={{ animationDelay: `${i * 70}ms` }}
+          className="glass lift group relative animate-rise overflow-hidden p-5"
         >
           <div
             aria-hidden
-            className="pointer-events-none absolute -top-12 -right-12 size-32 rounded-full bg-accent/0 blur-2xl transition-colors duration-500 group-hover:bg-accent/10"
+            className="pointer-events-none absolute -top-12 -right-12 size-32 rounded-full bg-accent/0 blur-2xl transition-colors duration-500 group-hover:bg-accent/12"
           />
           <div className="flex items-center justify-between text-muted">
             <span className="text-[13px]">{c.label}</span>
-            <span className="text-faint transition-colors group-hover:text-muted">{c.icon}</span>
+            <span className="grid size-8 place-items-center rounded-lg border border-accent/20 bg-primary/40 text-accent transition-colors group-hover:border-accent/40 group-hover:bg-primary/70">{c.icon}</span>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-semibold tracking-tight tabular-nums">
+          <div className="mt-4 flex items-baseline gap-2">
+            <span className="text-3xl font-semibold tracking-tight text-fg tabular-nums">
               {c.value === null ? <span className="inline-block h-8 w-12 animate-pulse rounded bg-raised" /> : <AnimatedNumber value={c.value} />}
             </span>
             {c.live && (
-              <span className="flex items-center gap-1 text-xs font-medium text-ok animate-fade-in">
+              <span className="flex items-center gap-1 rounded-full bg-accent/12 px-2 py-0.5 text-[11px] font-medium text-accent animate-fade-in">
                 <span className="relative flex size-1.5">
-                  <span className="absolute inset-0 rounded-full bg-ok animate-pulse-ring" />
-                  <span className="relative size-1.5 rounded-full bg-ok" />
+                  <span className="absolute inset-0 rounded-full bg-accent animate-pulse-ring" />
+                  <span className="relative size-1.5 rounded-full bg-accent" />
                 </span>
                 ao vivo
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs text-faint">{c.hint}</p>
+          <p className="mt-1.5 text-xs text-faint">{c.hint}</p>
         </article>
       ))}
     </section>

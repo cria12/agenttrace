@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Session, TraceEvent } from '../api'
-import { agentHue, agentLabel, dayLabel, hhmm, hhmmss } from '../lib/format'
+import { agentColor, agentLabel, dayLabel, hhmm, hhmmss } from '../lib/format'
 
 type Filter = 'all' | 'files' | 'commands'
 
@@ -33,10 +33,10 @@ export function Timeline({ events, sessions, fresh, selectedId, onSelect, loadin
   }, [events, filter])
 
   return (
-    <section className="flex min-h-0 flex-col rounded-xl border border-line bg-surface/80" aria-label="Timeline">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <h2 className="text-sm font-medium">Timeline</h2>
-        <div className="flex rounded-lg border border-line bg-canvas p-0.5 text-xs" role="tablist">
+    <section className="card flex min-h-0 flex-col animate-rise [animation-delay:200ms]" aria-label="Timeline">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+        <h2 className="text-sm font-semibold text-fg">Timeline</h2>
+        <div className="flex rounded-lg border border-line bg-sunken/70 p-0.5 text-xs" role="tablist">
           {(
             [
               ['all', 'Tudo'],
@@ -49,8 +49,8 @@ export function Timeline({ events, sessions, fresh, selectedId, onSelect, loadin
               role="tab"
               aria-selected={filter === k}
               onClick={() => setFilter(k)}
-              className={`rounded-md px-2.5 py-1 transition-colors ${
-                filter === k ? 'bg-raised text-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]' : 'text-muted hover:text-fg'
+              className={`rounded-md px-2.5 py-1 font-medium transition-colors duration-200 ${
+                filter === k ? 'bg-primary text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]' : 'text-muted hover:text-accent'
               }`}
             >
               {label}
@@ -67,7 +67,7 @@ export function Timeline({ events, sessions, fresh, selectedId, onSelect, loadin
         ) : (
           groups.map((g) => (
             <div key={g.day}>
-              <div className="sticky top-0 z-10 bg-surface/95 px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase backdrop-blur">
+              <div className="sticky top-0 z-10 bg-surface/95 px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-wider text-accent/70 uppercase backdrop-blur">
                 {g.day}
               </div>
               <ol className="relative">
@@ -105,14 +105,14 @@ function Row({
 }) {
   const d = describe(e)
   const agent = agentLabel(session?.agent_name)
-  const hue = agentHue(session?.agent_name)
+  const color = agentColor(session?.agent_name)
   return (
     <li className={fresh ? 'animate-slide-in' : undefined}>
       <button
         onClick={() => onSelect(e)}
         aria-current={selected || undefined}
-        className={`group grid w-full grid-cols-[3rem_1fr] items-start gap-3 rounded-lg px-2 py-2 text-left transition-colors ${
-          selected ? 'bg-raised ring-1 ring-line-strong' : 'hover:bg-raised/60'
+        className={`group grid w-full grid-cols-[3rem_1fr] items-start gap-3 rounded-lg px-2.5 py-2 text-left transition-colors duration-200 ${
+          selected ? 'bg-primary/35 ring-1 ring-secondary/60' : 'hover:bg-raised/70'
         }`}
       >
         <time
@@ -126,7 +126,7 @@ function Row({
           <div className="flex items-center gap-2">
             <span
               className="grid size-4 shrink-0 place-items-center rounded text-[9px] font-semibold text-canvas"
-              style={{ background: `hsl(${hue} 80% 65%)` }}
+              style={{ background: color }}
               aria-hidden
             >
               {agent.charAt(0)}
@@ -154,7 +154,7 @@ function describe(e: TraceEvent): { verb: string; subject: string | null; tone: 
     case 'file_created':
       return { verb: 'Created:', subject: e.file_path, tone: 'text-ok' }
     case 'file_modified':
-      return { verb: 'Modified:', subject: e.file_path, tone: 'text-accent' }
+      return { verb: 'Modified:', subject: e.file_path, tone: 'text-warn' }
     case 'file_deleted':
       return { verb: 'Deleted:', subject: e.file_path, tone: 'text-bad' }
     case 'session_started':
@@ -172,7 +172,7 @@ function describe(e: TraceEvent): { verb: string; subject: string | null; tone: 
     case 'error':
       return { verb: 'Erro:', subject: typeof e.payload === 'string' ? e.payload : JSON.stringify(e.payload), tone: 'text-bad' }
     case 'restore_completed':
-      return { verb: 'Restore concluído', subject: null, tone: 'text-warn' }
+      return { verb: 'Restore concluído', subject: null, tone: 'text-accent' }
     default:
       return { verb: e.type, subject: e.file_path ?? e.command, tone: 'text-muted' }
   }

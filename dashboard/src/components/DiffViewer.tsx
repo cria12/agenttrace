@@ -39,9 +39,9 @@ export function DiffViewer({ event, session, onRestore }: Props) {
   }, [key, file, sessionId])
 
   return (
-    <section className="flex min-h-0 flex-col rounded-xl border border-line bg-surface/80" aria-label="Diff">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-        <h2 className="text-sm font-medium">Diff</h2>
+    <section className="card flex min-h-0 flex-col animate-rise [animation-delay:260ms]" aria-label="Diff">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
+        <h2 className="text-sm font-semibold text-fg">Diff</h2>
         {file && (
           <span className="min-w-0 truncate font-mono text-xs text-muted" title={file}>
             {file}
@@ -58,7 +58,7 @@ export function DiffViewer({ event, session, onRestore }: Props) {
             disabled={!session || session.status === 'active'}
             title={session?.status === 'active' ? 'A sessão ainda está ativa' : 'Voltar o projeto ao estado anterior a esta sessão'}
             onClick={() => session && onRestore(session)}
-            className="flex items-center gap-1.5 rounded-lg border border-line-strong bg-raised px-3 py-1.5 text-xs font-medium text-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.06)] transition hover:border-accent/60 hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line-strong disabled:hover:bg-raised"
+            className="btn-primary"
           >
             <IconRestore />
             Restore Session
@@ -84,14 +84,14 @@ export function DiffViewer({ event, session, onRestore }: Props) {
 function StatusBadge({ diff }: { diff: FileDiff }) {
   const map = {
     added: ['Novo', 'text-ok border-ok/30 bg-ok/10'],
-    modified: ['Modificado', 'text-accent border-accent/30 bg-accent/10'],
+    modified: ['Modificado', 'text-warn border-warn/30 bg-warn/10'],
     deleted: ['Removido', 'text-bad border-bad/30 bg-bad/10'],
-    unchanged: ['Sem mudança', 'text-muted border-line bg-raised'],
+    unchanged: ['Sem mudança', 'text-muted border-line bg-sunken/60'],
   } as const
   const [label, cls] = map[diff.status]
   return (
     <div className="flex items-center gap-2 text-xs">
-      <span className={`rounded-md border px-1.5 py-0.5 font-medium ${cls}`}>{label}</span>
+      <span className={`rounded-full border px-2 py-0.5 font-medium ${cls}`}>{label}</span>
       {!diff.binary && !diff.too_large && (
         <span className="font-mono tabular-nums">
           <span className="text-ok">+{diff.added_lines}</span> <span className="text-bad">−{diff.removed_lines}</span>
@@ -173,7 +173,7 @@ function DiffBody({ diff }: { diff: FileDiff }) {
       </div>
       {lines.map((l, i) =>
         l.kind === 'hunk' ? (
-          <div key={i} className="border-y border-line/60 bg-accent/[0.06] px-4 py-1 text-[11px] text-accent/80">
+          <div key={i} className="border-y border-line/60 bg-primary/25 px-4 py-1 text-[11px] text-accent/90">
             {l.text}
           </div>
         ) : (
@@ -189,7 +189,7 @@ function DiffBody({ diff }: { diff: FileDiff }) {
 
 function Side({ cell, border }: { cell: Cell; border?: boolean }) {
   const bg =
-    cell?.kind === 'del' ? 'bg-bad/[0.09]' : cell?.kind === 'add' ? 'bg-ok/[0.09]' : cell ? '' : 'bg-canvas/40'
+    cell?.kind === 'del' ? 'bg-bad/[0.09]' : cell?.kind === 'add' ? 'bg-ok/[0.09]' : cell ? '' : 'bg-sunken/50'
   const sign = cell?.kind === 'del' ? '−' : cell?.kind === 'add' ? '+' : ' '
   const signColor = cell?.kind === 'del' ? 'text-bad' : cell?.kind === 'add' ? 'text-ok' : 'text-transparent'
   return (

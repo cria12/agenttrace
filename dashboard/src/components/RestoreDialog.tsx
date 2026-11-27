@@ -47,11 +47,11 @@ export function RestoreDialog({ session, onClose, onDone }: Props) {
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="m-auto w-[min(560px,calc(100vw-2rem))] rounded-2xl border border-line-strong bg-surface p-0 text-fg shadow-2xl shadow-black/60 backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+      className="m-auto w-[min(560px,calc(100vw-2rem))] rounded-2xl border border-line-strong bg-surface p-0 text-fg shadow-[0_24px_60px_-20px_rgb(16_24_26/0.8)] backdrop:bg-[#151d20]/70 backdrop:backdrop-blur-sm"
     >
       <div className="animate-fade-in">
         <div className="border-b border-line px-5 py-4">
-          <h2 className="text-[15px] font-semibold">Restore Session</h2>
+          <h2 className="text-[15px] font-semibold text-accent">Restore Session</h2>
           <p className="mt-1 text-xs text-muted">
             Volta o projeto ao estado anterior à sessão de{' '}
             <span className="text-fg">{agentLabel(session.agent_name)}</span>{' '}
@@ -78,7 +78,7 @@ export function RestoreDialog({ session, onClose, onDone }: Props) {
         <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
           <button
             onClick={() => ref.current?.close()}
-            className="rounded-lg px-3 py-1.5 text-xs text-muted transition-colors hover:bg-raised hover:text-fg"
+            className="btn-secondary"
           >
             {step.s === 'done' ? 'Fechar' : 'Cancelar'}
           </button>
@@ -93,7 +93,7 @@ export function RestoreDialog({ session, onClose, onDone }: Props) {
             </button>
           )}
           {step.s === 'error' && step.conflict && step.plan && (
-            <button onClick={() => apply(step.plan!, true)} className={`${primary} !bg-bad/90 hover:!bg-bad`}>
+            <button onClick={() => apply(step.plan!, true)} className={`${primary} border-bad/40! bg-bad/80! hover:bg-bad/95!`}>
               Forçar restore
             </button>
           )}
@@ -103,8 +103,7 @@ export function RestoreDialog({ session, onClose, onDone }: Props) {
   )
 }
 
-const primary =
-  'rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] transition hover:bg-accent/90 disabled:opacity-60'
+const primary = 'btn-primary'
 
 function toError(e: unknown): Extract<Step, { s: 'error' }> {
   if (e instanceof ApiError) return { s: 'error', message: e.message, conflict: e.status === 409 }
@@ -120,7 +119,7 @@ function PlanView({ plan }: { plan: RestorePlan }) {
         Snapshot <span className="font-mono text-muted">{shortId(plan.snapshot.id)}</span> · {plan.snapshot.description}
       </p>
       <Group label="Recriar" tone="text-ok" sign="+" files={plan.create} />
-      <Group label="Reverter" tone="text-accent" sign="~" files={plan.modify} />
+      <Group label="Reverter" tone="text-warn" sign="~" files={plan.modify} />
       <Group label="Remover" tone="text-bad" sign="−" files={plan.delete} />
       <p className="text-xs text-faint">
         {nf.format(plan.unchanged)} sem mudança
@@ -138,7 +137,7 @@ function Group({ label, tone, sign, files }: { label: string; tone: string; sign
       <div className="mb-1 text-xs font-medium text-muted">
         {label} <span className="text-faint">({files.length})</span>
       </div>
-      <ul className="space-y-0.5 rounded-lg border border-line bg-canvas/60 p-2 font-mono text-xs">
+      <ul className="space-y-0.5 rounded-lg border border-line bg-sunken/70 p-2 font-mono text-xs">
         {files.slice(0, 50).map((f) => (
           <li key={f} className="flex gap-2 truncate">
             <span className={tone}>{sign}</span>
@@ -165,11 +164,11 @@ function DoneView({ res }: { res: RestoreResponse }) {
             {(
               [
                 ['Recriados', r.created, 'text-ok'],
-                ['Revertidos', r.modified, 'text-accent'],
+                ['Revertidos', r.modified, 'text-warn'],
                 ['Removidos', r.deleted, 'text-bad'],
               ] as const
             ).map(([l, n, c]) => (
-              <div key={l} className="rounded-lg border border-line bg-canvas/60 py-2">
+              <div key={l} className="rounded-lg border border-line bg-sunken/70 py-2">
                 <div className={`text-lg font-semibold tabular-nums ${c}`}>{nf.format(n)}</div>
                 <div className="text-[11px] text-faint">{l}</div>
               </div>

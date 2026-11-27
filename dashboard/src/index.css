@@ -1,24 +1,52 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
 
+/*
+ * Paleta IA Ninja
+ *   Primary   #2B5748  botões principais, CTAs, itens ativos
+ *   Secondary #618764  cards, bordas, hover, navegação
+ *   Accent    #9CB080  ícones, badges, indicadores, gráficos
+ *   Dark      #273338  fundo da aplicação
+ * Todas as demais cores (superfícies, textos, status) derivam dessas quatro.
+ */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  --color-canvas: #08080a;
-  --color-surface: #0f0f12;
-  --color-raised: #16161a;
-  --color-line: #1f1f24;
-  --color-line-strong: #2a2a31;
-  --color-fg: #ededf0;
-  --color-muted: #8b8b94;
-  --color-faint: #5a5a63;
-  --color-accent: #7c7cff;
-  --color-ok: #34d399;
-  --color-warn: #fbbf24;
-  --color-bad: #f87171;
+  /* Base */
+  --color-primary: #2b5748;
+  --color-secondary: #618764;
+  --color-accent: #9cb080;
+  --color-dark: #273338;
+
+  /* Superfícies: o Dark, um pouco mais claro a cada nível */
+  --color-canvas: #273338;
+  --color-sunken: #212c30;
+  --color-surface: #2c3a3e;
+  --color-raised: #344449;
+
+  /* Linhas: Secondary com transparência */
+  --color-line: rgb(97 135 100 / 0.26);
+  --color-line-strong: rgb(97 135 100 / 0.5);
+
+  /* Texto: tons claros derivados do Dark */
+  --color-fg: #f1f4f1;
+  --color-muted: #b3c1be;
+  --color-faint: #8d9e9f;
+
+  /* Status em harmonia com a paleta */
+  --color-ok: #b8d49c;
+  --color-warn: #d8bd7e;
+  --color-bad: #dc907f;
+
+  --radius-card: 1rem;
+
+  --shadow-soft: 0 1px 2px rgb(16 24 26 / 0.25), 0 8px 24px -12px rgb(16 24 26 / 0.45);
+  --shadow-lift: 0 2px 4px rgb(16 24 26 / 0.25), 0 16px 32px -14px rgb(16 24 26 / 0.55);
 
   --animate-pulse-ring: pulse-ring 2s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
   --animate-fade-in: fade-in 0.35s ease-out both;
+  --animate-rise: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   --animate-slide-in: slide-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   --animate-flash: flash 1.2s ease-out both;
   --animate-blip: blip 0.6s ease-out both;
@@ -31,12 +59,12 @@
     100% { transform: scale(2.6); opacity: 0; }
   }
   @keyframes slide-in {
-    from { opacity: 0; transform: translateY(-6px); background-color: rgb(124 124 255 / 0.14); }
+    from { opacity: 0; transform: translateY(-6px); background-color: rgb(156 176 128 / 0.16); }
     60% { opacity: 1; transform: none; }
     to { opacity: 1; transform: none; background-color: transparent; }
   }
   @keyframes flash {
-    0% { color: var(--color-accent); text-shadow: 0 0 18px rgb(124 124 255 / 0.55); }
+    0% { color: var(--color-accent); text-shadow: 0 0 16px rgb(156 176 128 / 0.45); }
     100% { color: inherit; text-shadow: none; }
   }
   @keyframes blip {
@@ -48,12 +76,8 @@
     100% { opacity: 0; }
   }
   @keyframes scan {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(300%);
-    }
+    from { transform: translateX(-100%); }
+    to { transform: translateX(300%); }
   }
   @keyframes bar-in {
     from { transform: scaleY(0); }
@@ -63,6 +87,86 @@
     from { opacity: 0; transform: translateY(-4px); }
     to { opacity: 1; transform: none; }
   }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+/* ---------- componentes ---------- */
+
+/* Card padrão: um pouco mais claro que o fundo, borda suave em Secondary. */
+@utility card {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  background-color: rgb(44 58 62 / 0.72);
+  box-shadow: var(--shadow-soft), inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+/* Glassmorphism leve, só nos cards de destaque. */
+@utility glass {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  background-image: linear-gradient(180deg, rgb(97 135 100 / 0.12), rgb(97 135 100 / 0.03));
+  background-color: rgb(44 58 62 / 0.55);
+  backdrop-filter: blur(14px) saturate(120%);
+  box-shadow: var(--shadow-soft), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+
+/* Botão principal: Primary, hover Secondary, texto branco. */
+@utility btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 0.625rem;
+  border: 1px solid rgb(156 176 128 / 0.18);
+  background-color: var(--color-primary);
+  padding: 0.5rem 0.875rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #fff;
+  box-shadow: 0 1px 2px rgb(16 24 26 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  transition: background-color 0.2s, border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+  &:hover:not(:disabled) {
+    background-color: var(--color-secondary);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-lift);
+  }
+  &:active:not(:disabled) { transform: none; }
+  &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  &:disabled { cursor: not-allowed; opacity: 0.45; }
+}
+
+/* Botão secundário: transparente, borda Secondary, hover em Accent. */
+@utility btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--color-secondary);
+  background-color: transparent;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-fg);
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+  &:hover:not(:disabled) {
+    border-color: var(--color-accent);
+    background-color: rgb(156 176 128 / 0.1);
+    color: var(--color-accent);
+  }
+  &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  &:disabled { cursor: not-allowed; opacity: 0.45; }
+}
+
+/* Levanta o card de leve no hover. */
+@utility lift {
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.3s, box-shadow 0.3s;
+  &:hover {
+    transform: translateY(-2px);
+    border-color: var(--color-line-strong);
+    box-shadow: var(--shadow-lift), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  }
 }
 
 @layer base {
@@ -71,12 +175,14 @@
     @apply font-sans antialiased;
     font-feature-settings: "cv11", "ss01";
     background-image:
-      radial-gradient(ellipse 80% 50% at 50% -20%, rgb(124 124 255 / 0.10), transparent),
-      radial-gradient(ellipse 50% 30% at 90% 0%, rgb(52 211 153 / 0.05), transparent);
+      radial-gradient(ellipse 70% 45% at 50% -15%, rgb(43 87 72 / 0.55), transparent),
+      radial-gradient(ellipse 40% 30% at 95% 0%, rgb(156 176 128 / 0.06), transparent);
     background-attachment: fixed;
     min-height: 100vh;
   }
-  ::selection { background: rgb(124 124 255 / 0.35); }
+  h1, h2, h3 { color: var(--color-fg); letter-spacing: -0.01em; }
+  ::selection { background: rgb(156 176 128 / 0.35); color: #fff; }
+  :focus-visible { outline-color: var(--color-accent); }
   * { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
 }
 

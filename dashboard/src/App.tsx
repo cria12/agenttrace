@@ -48,12 +48,12 @@ export default function App() {
         now={Math.max(now, trace.lastEventAt ?? 0)}
       />
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-4 px-6 py-6">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-5 px-6 py-7">
         {trace.online === false && (
-          <div className="flex items-center gap-3 rounded-xl border border-bad/30 bg-bad/[0.07] px-4 py-3 text-sm animate-fade-in">
+          <div className="flex items-center gap-3 rounded-2xl border border-bad/30 bg-bad/[0.08] px-5 py-3.5 text-sm animate-fade-in">
             <span className="size-2 rounded-full bg-bad" />
             <span className="text-fg">{trace.error}</span>
-            <code className="ml-auto hidden rounded-md border border-line bg-canvas px-2 py-0.5 font-mono text-xs text-muted sm:block">
+            <code className="ml-auto hidden rounded-md border border-line bg-sunken px-2 py-0.5 font-mono text-xs text-muted sm:block">
               ianinja-agenttrace serve
             </code>
           </div>
@@ -63,7 +63,7 @@ export default function App() {
 
         <LiveActivity sessions={trace.sessions} events={trace.events} now={Math.max(now, trace.lastEventAt ?? 0)} />
 
-        <div className="grid min-h-[560px] flex-1 grid-cols-1 gap-4 lg:h-[calc(100dvh-15rem)] lg:grid-cols-[minmax(320px,400px)_1fr]">
+        <div className="grid min-h-[560px] flex-1 grid-cols-1 gap-5 lg:h-[calc(100dvh-15rem)] lg:grid-cols-[minmax(320px,400px)_1fr]">
           <Timeline
             events={trace.events}
             sessions={sessions}

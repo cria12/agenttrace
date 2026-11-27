@@ -19,13 +19,16 @@ export function agentLabel(name: string | undefined): string {
   return name.charAt(0).toUpperCase() + name.slice(1)
 }
 
-/** Cor estável por agente (para o avatar da timeline). */
-export function agentHue(name: string | undefined): number {
-  if (!name) return 240
-  if (name.toLowerCase().startsWith('claude')) return 24 // laranja Claude
+/** Tons da paleta usados para diferenciar agentes (avatar e nome). */
+const AGENT_COLORS = ['#9cb080', '#b8d49c', '#86b49a', '#c9d3a3', '#a3c4b4', '#d8bd7e']
+
+/** Cor estável por agente, sempre dentro da paleta. */
+export function agentColor(name: string | undefined): string {
+  if (!name) return AGENT_COLORS[0]
+  if (name.toLowerCase().startsWith('claude')) return AGENT_COLORS[5] // tom quente para o Claude
   let h = 0
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360
-  return h
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 997
+  return AGENT_COLORS[h % 5]
 }
 
 export const hhmm = (ms: number) =>

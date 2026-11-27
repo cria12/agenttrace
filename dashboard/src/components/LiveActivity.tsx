@@ -1,5 +1,5 @@
 import type { Session, TraceEvent } from '../api'
-import { agentHue, agentLabel, duration, relative } from '../lib/format'
+import { agentColor, agentLabel, duration, relative } from '../lib/format'
 
 interface Props {
   sessions: Session[]
@@ -24,21 +24,21 @@ export function LiveActivity({ sessions, events, now }: Props) {
     <section aria-label="Agentes em execução" className="flex flex-col gap-2 animate-fade-in">
       {active.map((s) => {
         const last = events.find((e) => e.session_id === s.id && e.type in VERB)
-        const hue = agentHue(s.agent_name)
+        const color = agentColor(s.agent_name)
         return (
           <div
             key={s.id}
-            className="relative flex items-center gap-3 overflow-hidden rounded-xl border border-ok/25 bg-ok/[0.05] px-4 py-2.5 text-sm"
+            className="relative flex items-center gap-3 overflow-hidden glass rounded-xl! border-secondary/50! px-4 py-3 text-sm"
           >
             {/* Barra "indeterminada" que corre enquanto a sessão está ativa. */}
             <span aria-hidden className="absolute inset-x-0 bottom-0 h-px overflow-hidden">
-              <span className="block h-full w-1/3 animate-scan bg-gradient-to-r from-transparent via-ok/70 to-transparent" />
+              <span className="block h-full w-1/3 animate-scan bg-gradient-to-r from-transparent via-accent/80 to-transparent" />
             </span>
             <span className="relative flex size-2 shrink-0">
-              <span className="absolute inset-0 rounded-full bg-ok animate-pulse-ring" />
-              <span className="relative size-2 rounded-full bg-ok" />
+              <span className="absolute inset-0 rounded-full bg-accent animate-pulse-ring" />
+              <span className="relative size-2 rounded-full bg-accent" />
             </span>
-            <span className="font-medium" style={{ color: `oklch(0.8 0.12 ${hue})` }}>
+            <span className="font-medium" style={{ color }}>
               {agentLabel(s.agent_name)}
             </span>
             {s.command && (
@@ -55,7 +55,7 @@ export function LiveActivity({ sessions, events, now }: Props) {
                 </span>
               )}
             </span>
-            <span className="shrink-0 font-mono text-xs tabular-nums text-ok">
+            <span className="shrink-0 font-mono text-xs tabular-nums text-accent">
               {duration(Math.max(0, now - s.started_at))}
             </span>
           </div>
