@@ -53,6 +53,24 @@ const MIGRATIONS: &[&str] = &[
         CHECK (kind IN ('run', 'manual', 'pre_restore'));
     ALTER TABLE snapshots ADD COLUMN label TEXT;
     "#,
+    // v4: snapshots automáticos (`auto`), tirados quando um agente de IA abre
+    // no projeto. O SQLite não altera um CHECK, então a tabela é refeita.
+    r#"
+    CREATE TABLE snapshots_v4 (
+        id          TEXT    PRIMARY KEY NOT NULL,
+        session_id  TEXT    NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        hash        TEXT    NOT NULL,
+        created_at  INTEGER NOT NULL,
+        kind        TEXT    NOT NULL DEFAULT 'run'
+                    CHECK (kind IN ('run', 'manual', 'pre_restore', 'auto')),
+        label       TEXT
+    );
+    INSERT INTO snapshots_v4 (rowid, id, session_id, hash, created_at, kind, label)
+        SELECT rowid, id, session_id, hash, created_at, kind, label FROM snapshots;
+    DROP TABLE snapshots;
+    ALTER TABLE snapshots_v4 RENAME TO snapshots;
+    CREATE INDEX idx_snapshots_session ON snapshots(session_id, created_at);
+    "#,
 ];
 
 /// Versão de esquema que este binário conhece.
@@ -182,6 +200,57 @@ mod tests {
             })
             .unwrap();
         assert_eq!(pid, None);
+    }
+
+    #[test]
+    fn v4_keeps_v3_snapshots_and_accepts_auto() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("t.sqlite")).unwrap();
+        for sql in &MIGRATIONS[..3] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sessions (id, agent_name, started_at) VALUES ('s', 'x', 1);
+             INSERT INTO snapshots (id, session_id, hash, created_at, kind, label)
+                 VALUES ('a', 's', 'h', 2, 'manual', 'antes');",
+        )
+        .unwrap();
+        assert!(
+            conn.execute(
+                "INSERT INTO snapshots (id, session_id, hash, created_at, kind) VALUES ('b', 's', 'h', 3, 'auto')",
+                [],
+            )
+            .is_err()
+        );
+
+        assert_eq!(migrate(&mut conn).unwrap(), MIGRATIONS.len() - 3);
+        let (kind, label): (String, String) = conn
+            .query_row(
+                "SELECT kind, label FROM snapshots WHERE id = 'a'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((kind.as_str(), label.as_str()), ("manual", "antes"));
+        conn.execute(
+            "INSERT INTO snapshots (id, session_id, hash, created_at, kind) VALUES ('b', 's', 'h', 3, 'auto')",
+            [],
+        )
+        .unwrap();
+        assert!(
+            conn.execute(
+                "INSERT INTO snapshots (id, session_id, hash, created_at, kind) VALUES ('c', 's', 'h', 3, 'x')",
+                [],
+            )
+            .is_err()
+        );
+        conn.execute("DELETE FROM sessions WHERE id = 's'", [])
+            .unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM snapshots", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "o cascade continua valendo depois da v4");
     }
 
     #[test]

@@ -41,7 +41,7 @@ use tower_http::trace::TraceLayer;
 use crate::config::Config;
 use crate::live::{self, Batch, Hub};
 use crate::restore::{self, RestorePlan};
-use crate::session::SessionStatus;
+use crate::session::{self, SessionStatus};
 use crate::snapshot::{self, MAX_FILE_BYTES, SnapshotRecord};
 use crate::workspace::{DIR_NAME, Workspace};
 use crate::{db, format_utc};
@@ -366,6 +366,7 @@ async fn sessions(
     }
     let list = state
         .db(move |_, conn| {
+            session::reap_stale(conn)?;
             let mut stmt = conn.prepare(
                 "SELECT s.id, s.agent_name, s.command, s.status, s.started_at, s.ended_at,
                         s.duration_ms, s.pid, s.exit_code,
@@ -474,6 +475,14 @@ async fn events(
             let mut sql = format!("SELECT {EVENT_COLUMNS} FROM events WHERE 1 = 1");
             let mut args: Vec<SqlValue> = Vec::new();
             if let Some(s) = q.session {
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sessions WHERE id LIKE ?1 ESCAPE '\\')",
+                    [format!("{}%", escape_like(&s))],
+                    |r| r.get(0),
+                )?;
+                if !exists {
+                    return Err(ApiError::NotFound(format!("sessão {s} não encontrada")));
+                }
                 // Aceita prefixo do id de sessão, como a CLI.
                 sql.push_str(" AND session_id LIKE ? ESCAPE '\\'");
                 args.push(SqlValue::Text(format!("{}%", escape_like(&s))));
@@ -692,6 +701,7 @@ fn group_counts(conn: &Connection, sql: &str) -> Result<serde_json::Map<String, 
 async fn metrics(State(state): State<AppState>) -> ApiResult<Value> {
     let body = state
         .db(|_, conn| {
+            session::reap_stale(conn)?;
             let mut by_status = group_counts(
                 conn,
                 "SELECT status, COUNT(*) FROM sessions GROUP BY status",
@@ -989,7 +999,16 @@ fn plan_dto(plan: &RestorePlan) -> Value {
         "snapshot": snapshot_dto(&plan.snapshot),
         "create": plan.create.iter().map(|e| &e.path).collect::<Vec<_>>(),
         "modify": plan.modify.iter().map(|e| &e.path).collect::<Vec<_>>(),
-        "delete": plan.delete,
+        "delete": plan
+            .delete
+            .iter()
+            .chain(&plan.links_delete)
+            .map(|r| &r.path)
+            .chain(plan.dirs_delete.iter().map(|r| &r.path))
+            .collect::<Vec<_>>(),
+        "links_create": plan.links_create.iter().map(|l| &l.path).collect::<Vec<_>>(),
+        "dirs_create": plan.dirs_create.iter().map(|d| &d.path).collect::<Vec<_>>(),
+        "lost": plan.lost,
         "unchanged": plan.unchanged,
         "skipped_ignored": plan.skipped_ignored,
         "protected": plan.protected,
@@ -1353,9 +1372,14 @@ mod tests {
         assert!(page2["next_after"].is_null());
         assert!(page2["events"][0]["id"].as_i64().unwrap() > cursor);
 
-        // Curingas do LIKE não vazam filtro.
-        let (_, body) = f.get("/api/events?session=%25").await;
-        assert_eq!(body["count"], 0);
+        // Curingas do LIKE não vazam filtro: nenhuma sessão casa → 404.
+        let (status, body) = f.get("/api/events?session=%25").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "not_found");
+
+        // Sessão inexistente → 404 (antes devolvia lista vazia).
+        let (status, _) = f.get("/api/events?session=ffffffff").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
 
         // Mais recentes primeiro.
         let (_, body) = f.get("/api/events?order=desc&limit=3").await;

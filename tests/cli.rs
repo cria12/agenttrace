@@ -113,7 +113,7 @@ fn run_propagates_exit_code_and_accepts_unquoted_args() {
     bin().arg("init").current_dir(dir.path()).assert().success();
 
     bin()
-        .args(["run", "--agent", "meu-agente", "sh", "-c", "'exit 7'"])
+        .args(["run", "--agent", "meu-agente", "sh", "-c", "exit 7"])
         .current_dir(dir.path())
         .assert()
         .code(7);

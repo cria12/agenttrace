@@ -26,6 +26,7 @@ enquanto outros leem (`watch`, `serve`).
 | `restore.rs` | Plano e aplicação do restore |
 | `live.rs` | Detecta gravações novas no banco (usado por `watch` e pelo SSE) |
 | `watch.rs` | Saída do `watch` |
+| `autosave.rs` | Reconhece agentes de IA na lista de processos (sysinfo) e tira o snapshot `auto` |
 | `server.rs`, `dashboard.rs` | API HTTP (axum) e arquivos do dashboard embutido |
 
 ## Banco de dados
@@ -37,14 +38,15 @@ Três tabelas:
 - **`events`**: linha do tempo de cada sessão. O `id` é autoincremento e serve
   de cursor para o `watch`, para a paginação e para o SSE;
 - **`snapshots`**: aponta para um manifesto e registra o tipo (`pre_run`,
-  `pre_restore`, `manual`).
+  `pre_restore`, `manual`, `auto`). A migração 4 recria a tabela para aceitar
+  o tipo `auto`, preservando os snapshots existentes.
 
 ## Snapshots
 
 ```text
 .agenttrace/snapshots/
 ├── objects/ab/abcdef…    conteúdo de cada arquivo, nomeado pelo hash BLAKE3
-└── manifests/<hash>.json  lista de (caminho, hash, tamanho)
+└── manifests/<hash>.json  arquivos (caminho, hash, tamanho), symlinks, pastas vazias e o que ficou de fora
 ```
 
 - Cada conteúdo é gravado **uma vez só**. Um projeto de 500 MB em que o agente
@@ -53,7 +55,12 @@ Três tabelas:
 - O hash do snapshot é o hash do manifesto: árvores idênticas geram o mesmo
   snapshot.
 - Ficam de fora: `.git`, `.agenttrace`, `node_modules`, `target`, o que estiver
-  em `ignore` no `config.json` e arquivos acima de 50 MB.
+  em `ignore` no `config.json` e arquivos acima de 50 MB. Arquivos grandes ou
+  ilegíveis entram no manifesto como `skipped`: o conteúdo não é guardado, mas
+  o restore sabe que eles existiam e nunca os apaga.
+- Symlinks são gravados como links (o destino, sem seguir) e pastas vazias
+  também entram no manifesto. Nomes que não são UTF-8 válido são guardados
+  byte a byte (campo `raw`, em hex) e voltam idênticos.
 - O `.gitignore` **não** é respeitado de propósito, porque arquivos como `.env`
   e bancos locais são justamente os que mais doem quando um agente os estraga.
 
@@ -70,7 +77,14 @@ Três tabelas:
    com o último conhecido. Assim, salvar um arquivo sem mudar nada não gera
    evento, e criar seguido de apagar não deixa rastro falso;
 7. quando o processo termina, grava `process_exited` e fecha a sessão como
-   `completed`, `failed` ou `aborted`. Ctrl-C também grava `interrupted`.
+   `completed`, `failed` ou `aborted`. Ctrl-C, SIGTERM e SIGHUP gravam
+   `interrupted`; os dois últimos são repassados ao agente, e o `run` espera
+   ele sair antes de fechar a sessão.
+
+Se o próprio `run` morrer sem fechar a sessão (SIGKILL, queda de energia), ela
+fica `active`. Na próxima consulta (`restore`, `/api/sessions`,
+`/api/metrics`) as sessões ativas cujo processo já não existe são fechadas
+como `aborted`. No Windows essa checagem não é feita; use `--force`.
 
 ## Restore
 
@@ -83,8 +97,11 @@ Em duas fases:
    tinha, regrava o que mudou e grava `restore_completed`.
 
 Proteções: caminhos absolutos, com `..` ou dentro de `.agenttrace` são
-recusados; symlinks não são seguidos; pastas ignoradas não são tocadas; e
-sessões ativas bloqueiam o restore, a menos que se use `--force`.
+recusados; symlinks nunca são seguidos (são recriados como links, e um link
+que ocupa o lugar de uma pasta é trocado pela pasta, sem escrever através
+dele); pastas vazias voltam e as que o snapshot não tinha somem; pastas
+ignoradas e arquivos que ficaram fora do snapshot não são tocados; e sessões
+ativas bloqueiam o restore, a menos que se use `--force`.
 
 ## Tempo real
 

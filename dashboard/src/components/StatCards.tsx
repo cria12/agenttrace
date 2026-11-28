@@ -24,7 +24,9 @@ export function StatCards({ metrics }: { metrics: Metrics | null }) {
     {
       label: 'Arquivos alterados',
       value: m?.files.distinct_files ?? null,
-      hint: m ? `${nf.format(m.files.change_events)} mudanças registradas` : '—',
+      hint: m
+        ? `${nf.format(m.files.change_events)} ${m.files.change_events === 1 ? 'mudança registrada' : 'mudanças registradas'}`
+        : '—',
       icon: <IconFile />,
     },
     {

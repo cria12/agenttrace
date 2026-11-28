@@ -375,6 +375,9 @@ async fn execute(
     let mut watch_ctrl_c = true;
     let ctrl_c = tokio::signal::ctrl_c();
     tokio::pin!(ctrl_c);
+    // SIGTERM/SIGHUP (kill, fechar o terminal, systemd): repassa ao agente e
+    // espera ele sair, para a sessão terminar como abortada e não ficar órfã.
+    let mut term = TermSignals::new();
 
     let status = loop {
         tokio::select! {
@@ -391,6 +394,16 @@ async fn execute(
                 if res.is_ok() {
                     interrupted = true;
                     event(conn, session_id, kind::INTERRUPTED, None, None)?;
+                }
+            }
+            name = term.recv() => {
+                if let Some(pid) = pid {
+                    term.forward(pid, name);
+                }
+                if !interrupted {
+                    interrupted = true;
+                    let payload = json!({ "signal": name }).to_string();
+                    event(conn, session_id, kind::INTERRUPTED, None, Some(&payload))?;
                 }
             }
         }
@@ -480,6 +493,80 @@ async fn execute(
         stderr_lines: counts[1],
         file_changes,
     })
+}
+
+/// Sinais de término além do Ctrl+C. No Unix, SIGTERM e SIGHUP; no Windows o
+/// Ctrl+C já cobre o caso comum e `recv` nunca retorna.
+pub struct TermSignals {
+    #[cfg(unix)]
+    term: Option<tokio::signal::unix::Signal>,
+    #[cfg(unix)]
+    hup: Option<tokio::signal::unix::Signal>,
+}
+
+impl Default for TermSignals {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TermSignals {
+    pub fn new() -> Self {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            Self {
+                term: signal(SignalKind::terminate()).ok(),
+                hup: signal(SignalKind::hangup()).ok(),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            Self {}
+        }
+    }
+
+    /// Espera o próximo sinal e devolve o nome dele.
+    pub async fn recv(&mut self) -> &'static str {
+        #[cfg(unix)]
+        {
+            async fn next(s: &mut Option<tokio::signal::unix::Signal>) {
+                match s {
+                    Some(s) => {
+                        if s.recv().await.is_none() {
+                            std::future::pending::<()>().await;
+                        }
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            }
+            tokio::select! {
+                _ = next(&mut self.term) => "SIGTERM",
+                _ = next(&mut self.hup) => "SIGHUP",
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            std::future::pending().await
+        }
+    }
+
+    /// Repassa o sinal ao processo do agente (o shell que o executa).
+    #[cfg_attr(not(unix), allow(unused_variables))]
+    fn forward(&self, pid: u32, name: &str) {
+        #[cfg(unix)]
+        {
+            let sig = if name == "SIGHUP" {
+                libc::SIGHUP
+            } else {
+                libc::SIGTERM
+            };
+            // SAFETY: kill(2) não toca memória; um pid inválido só devolve erro.
+            unsafe {
+                libc::kill(pid as libc::pid_t, sig);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

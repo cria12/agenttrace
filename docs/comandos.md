@@ -9,6 +9,7 @@ acima, como o git faz. `--help` mostra a ajuda de cada comando.
 - [watch](#watch)
 - [restore](#restore)
 - [snapshot](#snapshot)
+- [autosave](#autosave)
 - [serve](#serve)
 
 ---
@@ -33,7 +34,12 @@ Rodar de novo num projeto já inicializado não apaga nada.
   "database": "database.sqlite",
   "snapshots_dir": "snapshots",
   "events_dir": "events",
-  "ignore": [".agenttrace", ".git", "node_modules", "target", ".venv", "dist"]
+  "ignore": [".agenttrace", ".git", "node_modules", "target", ".venv", "dist"],
+  "autosave": {
+    "agents": ["claude", "codex", "aider", "gemini", "cursor-agent", "opencode",
+               "goose", "copilot", "amp", "qwen", "crush"],
+    "interval_ms": 2000
+  }
 }
 ```
 
@@ -41,6 +47,11 @@ Rodar de novo num projeto já inicializado não apaga nada.
 watcher e do restore. Acrescente o que for pesado e regenerável, como
 `build`, `.next` ou `__pycache__`. `.git`, `.agenttrace`, `node_modules` e
 `target` ficam sempre de fora.
+
+`autosave` controla o [auto-save](#autosave): `agents` são os nomes de
+executável reconhecidos como agentes de IA e `interval_ms` é de quanto em
+quanto tempo a lista de processos é lida. Configs antigos sem a chave usam os
+valores acima.
 
 ---
 
@@ -108,7 +119,7 @@ Legenda: `▶` sessão iniciada · `◆` snapshot · `+` criado · `~` modificad
 Devolve o projeto ao estado de um snapshot.
 
 ```bash
-ianinja-agenttrace restore                # snapshot anterior ao último run
+ianinja-agenttrace restore                # snapshot anterior ao último run ou auto-save
 ianinja-agenttrace restore 3f9a1c2e       # sessão: volta ao estado antes dela
 ianinja-agenttrace restore 9b2e --dry-run # snapshot por prefixo de hash/id
 ianinja-agenttrace restore -y             # sem confirmação (scripts)
@@ -126,9 +137,12 @@ Garantias:
 - **sempre reversível:** antes de escrever, tira um snapshot `pre_restore`;
 - **verifica antes de tocar:** objetos ausentes ou corrompidos abortam o
   restore antes de qualquer escrita;
-- **não segue symlinks** e não escreve fora do projeto;
+- **não segue symlinks** e não escreve fora do projeto; symlinks voltam como
+  links;
 - pastas ignoradas (`node_modules`…) e arquivos que o AgentTrace não guardou
-  (maiores que 50 MB) ficam intactos.
+  (maiores que 50 MB ou ilegíveis) ficam intactos, mesmo que o snapshot seja
+  antigo;
+- sessões cujo processo já morreu são fechadas como `aborted` e não bloqueiam.
 
 ---
 
@@ -141,8 +155,43 @@ ianinja-agenttrace snapshot -m "antes da refatoração grande"
 ianinja-agenttrace snapshot --list
 ```
 
-Tipos que aparecem na lista: `manual`, `pre_run` (antes de cada `run`) e
-`pre_restore` (antes de cada restore).
+Tipos que aparecem na lista: `manual`, `run` (antes de cada `run`), `auto`
+(auto-save, quando um agente abre) e `pre_restore` (antes de cada restore).
+
+---
+
+## autosave
+
+Salva o projeto sozinho assim que um agente de IA abre nele, mesmo quando o
+agente é aberto direto (`claude`, `codex`, `aider`...) e não por um `run`.
+
+```bash
+ianinja-agenttrace autosave          # fica ligado até Ctrl-C
+ianinja-agenttrace autosave --once   # salva para os agentes já abertos e sai
+```
+
+```text
+AgentTrace · auto-save ligado em /home/voce/meu-projeto (Ctrl-C para sair)
+  agentes: claude, codex, aider, gemini, cursor-agent, opencode, goose, copilot, amp, qwen, crush
+2026-11-28 13:08:23  claude abriu (pid 7458) · snapshot 8a831722-e90 · 128 arquivos
+```
+
+Como funciona:
+
+- a cada `interval_ms` (padrão 2 s) a lista de processos do sistema é lida;
+- um processo conta como agente quando o nome do executável está em
+  `autosave.agents` (também `claude.exe` no Windows e `node .../gemini` para
+  agentes em Node ou Python) **e** o diretório de trabalho dele está dentro do
+  projeto;
+- cada agente novo gera uma sessão e um snapshot `auto` ("auto-save: claude
+  abriu"). Agentes que já estavam abertos quando o auto-save ligou também são
+  salvos;
+- agentes abertos por `ianinja-agenttrace run` são ignorados, porque o `run`
+  já tira o seu snapshot; subprocessos do mesmo agente também;
+- `restore` sem alvo volta ao snapshot `run` ou `auto` mais recente.
+
+Deixe o `autosave` rodando num terminal (ou como serviço do usuário) e abra os
+agentes normalmente.
 
 ---
 

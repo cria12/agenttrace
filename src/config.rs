@@ -25,6 +25,43 @@ pub struct Config {
     pub events_dir: String,
     /// Padrões que o watcher deve ignorar (além do `.gitignore`).
     pub ignore: Vec<String>,
+    /// Auto-save: snapshot automático quando um agente de IA abre no projeto.
+    /// Ausente em configs antigas, que recebem o padrão.
+    #[serde(default)]
+    pub autosave: AutosaveConfig,
+}
+
+/// Agentes reconhecidos pelo auto-save quando o `config.json` não diz outros.
+pub const DEFAULT_AGENTS: &[&str] = &[
+    "claude",
+    "codex",
+    "aider",
+    "gemini",
+    "cursor-agent",
+    "opencode",
+    "goose",
+    "copilot",
+    "amp",
+    "qwen",
+    "crush",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutosaveConfig {
+    /// Nomes de executável que contam como agente de IA (sem `.exe`).
+    pub agents: Vec<String>,
+    /// Intervalo entre as varreduras de processos, em ms.
+    pub interval_ms: u64,
+}
+
+impl Default for AutosaveConfig {
+    fn default() -> Self {
+        Self {
+            agents: DEFAULT_AGENTS.iter().map(|s| s.to_string()).collect(),
+            interval_ms: 2_000,
+        }
+    }
 }
 
 impl Config {
@@ -47,6 +84,7 @@ impl Config {
             .into_iter()
             .map(String::from)
             .collect(),
+            autosave: AutosaveConfig::default(),
         }
     }
 
@@ -75,6 +113,30 @@ mod tests {
         let cfg = Config::new("demo", 123);
         cfg.save(&path).unwrap();
         assert_eq!(Config::load(&path).unwrap(), cfg);
+    }
+
+    #[test]
+    fn old_config_without_autosave_gets_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut value = serde_json::to_value(Config::new("demo", 1)).unwrap();
+        value.as_object_mut().unwrap().remove("autosave");
+        fs::write(&path, value.to_string()).unwrap();
+        assert_eq!(
+            Config::load(&path).unwrap().autosave,
+            AutosaveConfig::default()
+        );
+
+        fs::write(
+            &path,
+            value
+                .to_string()
+                .replace('}', r#","autosave":{"agents":["meu-agente"]}}"#),
+        )
+        .unwrap();
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.autosave.agents, ["meu-agente"]);
+        assert_eq!(cfg.autosave.interval_ms, 2_000);
     }
 
     #[test]

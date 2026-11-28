@@ -6,6 +6,33 @@ Todas as mudanças relevantes do AgentTrace ficam aqui. O formato segue
 
 ## [Não lançado]
 
+### Adicionado
+- `autosave`: tira um snapshot sozinho assim que um agente de IA abre no
+  projeto, mesmo sem `run`. Reconhece claude, codex, aider, gemini,
+  cursor-agent, opencode, goose, copilot, amp, qwen e crush (lista e intervalo
+  configuráveis em `autosave` no `config.json`). Os snapshots são do tipo
+  `auto` e viram alvo padrão do `restore`. `--once` salva e sai.
+
+### Corrigido
+- `restore` apagava arquivos que ficaram fora do snapshot (maiores que 50 MB ou
+  ilegíveis). Agora o manifesto registra esses arquivos e o restore nunca os
+  toca.
+- Nomes de arquivo que não são UTF-8 válido voltavam com outro nome. Agora são
+  guardados byte a byte e restaurados idênticos.
+- Symlinks e pastas vazias não eram desfeitos pelo `restore`. Agora são
+  gravados no snapshot e restaurados (symlinks como links, sem segui-los).
+- SIGTERM e SIGHUP deixavam a sessão `active` para sempre. Agora o sinal é
+  repassado ao agente e a sessão termina como `aborted`. Sessões órfãs (o
+  `run` morreu com SIGKILL) são fechadas automaticamente quando o processo
+  não existe mais.
+- `run` com vários argumentos (`run -- ls "meu arquivo"`) perdia as aspas.
+  Agora cada argumento chega ao shell como foi passado.
+  Quem escrevia `run sh -c "'exit 7'"` (aspas dentro do argumento) deve
+  passar `run sh -c "exit 7"`.
+- `/api/events?session=<id>` com uma sessão inexistente devolve 404 em vez de
+  uma lista vazia.
+- "1 mudanças registradas" no `run` e no dashboard.
+
 ## [0.1.1] - 2026-11-28
 
 ### Adicionado

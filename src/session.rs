@@ -150,6 +150,61 @@ pub fn finish(
     Ok(())
 }
 
+/// Fecha como abortadas as sessões "ativas" cujo processo já não existe: o
+/// `run` morreu sem conseguir fechar a sessão (SIGKILL, queda de energia).
+/// Devolve quantas foram fechadas. Sessões ainda sem pid (o `run` está no
+/// snapshot) ficam como estão. No Windows não há como checar e nada muda.
+pub fn reap_stale(conn: &Connection) -> Result<usize> {
+    let mut stmt = conn.prepare(
+        "SELECT id, pid, started_at FROM sessions WHERE status = 'active' AND pid IS NOT NULL",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let now = crate::now_ms();
+    let mut reaped = 0;
+    for (id, pid, started_at) in rows {
+        if process_alive(pid) {
+            continue;
+        }
+        // Só fecha se ainda estiver ativa: o `run` pode ter terminado agora.
+        reaped += conn.execute(
+            "UPDATE sessions
+                SET ended_at = MAX(?2, started_at), status = 'aborted', duration_ms = ?3
+              WHERE id = ?1 AND status = 'active'",
+            params![id, now, (now - started_at).max(0)],
+        )?;
+    }
+    Ok(reaped)
+}
+
+/// `true` se o processo existe (ou não dá para saber).
+fn process_alive(pid: i64) -> bool {
+    #[cfg(unix)]
+    {
+        let Ok(pid) = libc::pid_t::try_from(pid) else {
+            return false;
+        };
+        if pid <= 0 {
+            return false;
+        }
+        // SAFETY: sinal 0 só verifica se o processo existe; não toca memória.
+        let rc = unsafe { libc::kill(pid, 0) };
+        rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
 pub fn get(conn: &Connection, session_id: &str) -> Result<Option<SessionRow>> {
     let row = conn
         .query_row(
@@ -212,6 +267,37 @@ mod tests {
         let mut c = db::open(&dir.path().join("t.sqlite")).unwrap();
         db::migrate(&mut c).unwrap();
         (dir, c)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reap_stale_closes_sessions_whose_process_is_gone() {
+        let (_d, c) = conn();
+        // Um processo que já saiu (e foi colhido): o pid não existe mais.
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let dead = child.id();
+        child.wait().unwrap();
+        let orphan = create(&c, "x", "x", 100).unwrap();
+        set_pid(&c, &orphan, dead).unwrap();
+        // Este processo está vivo.
+        let alive = create(&c, "y", "y", 100).unwrap();
+        set_pid(&c, &alive, std::process::id()).unwrap();
+        // Sem pid ainda (no meio do snapshot): não mexe.
+        let starting = create(&c, "z", "z", 100).unwrap();
+
+        assert_eq!(reap_stale(&c).unwrap(), 1);
+        let s = get(&c, &orphan).unwrap().unwrap();
+        assert_eq!(s.status, SessionStatus::Aborted);
+        assert!(s.ended_at.is_some());
+        assert_eq!(
+            get(&c, &alive).unwrap().unwrap().status,
+            SessionStatus::Active
+        );
+        assert_eq!(
+            get(&c, &starting).unwrap().unwrap().status,
+            SessionStatus::Active
+        );
+        assert_eq!(reap_stale(&c).unwrap(), 0);
     }
 
     #[test]

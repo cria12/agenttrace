@@ -10,8 +10,10 @@
 //! - [`runner`]: executor que roda o agente e registra tudo;
 //! - [`restore`]: memória temporal, volta o projeto a um snapshot.
 //! - [`server`]: API HTTP local (Axum) em `127.0.0.1:4545`;
-//! - [`watch`]: acompanha os eventos no terminal (`tail -f`).
+//! - [`watch`]: acompanha os eventos no terminal (`tail -f`);
+//! - [`autosave`]: snapshot automático quando um agente de IA abre.
 
+pub mod autosave;
 pub mod config;
 pub mod dashboard;
 pub mod db;

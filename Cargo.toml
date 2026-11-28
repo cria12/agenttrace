@@ -28,11 +28,15 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 similar = "3.2.1"
+sysinfo = { version = "0.38.4", default-features = false, features = ["system"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "process", "io-util", "io-std", "sync", "signal", "time", "net"] }
 tower-http = { version = "0.7.1", features = ["trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

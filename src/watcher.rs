@@ -140,20 +140,29 @@ fn hash_file(path: &Path) -> io::Result<(u64, Option<String>)> {
 
 impl Tracker {
     fn new(root: PathBuf, ignore: IgnoreSet, initial: Option<&Manifest>) -> Self {
-        let known = initial
-            .map(|m| {
-                m.files
-                    .iter()
-                    .map(|f| {
-                        let k = Known {
-                            size: f.size,
-                            hash: Some(f.hash.clone()),
-                        };
-                        (f.path.clone(), k)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut known = BTreeMap::new();
+        if let Some(m) = initial {
+            for f in &m.files {
+                let k = Known {
+                    size: f.size,
+                    hash: Some(f.hash.clone()),
+                };
+                known.insert(f.path.clone(), k);
+            }
+            // Arquivos que ficaram fora do snapshot (grandes ou ilegíveis)
+            // também já existiam: não são "criados" na primeira mudança.
+            for s in &m.skipped {
+                if let Ok(meta) = fs::metadata(root.join(&s.path))
+                    && meta.is_file()
+                {
+                    let k = Known {
+                        size: meta.len(),
+                        hash: None,
+                    };
+                    known.insert(s.path.clone(), k);
+                }
+            }
+        }
         Self {
             root,
             ignore,
@@ -531,7 +540,9 @@ mod tests {
                 path: "old.txt".into(),
                 hash: blake3::hash(b"v1").to_hex().to_string(),
                 size: 2,
+                ..Default::default()
             }],
+            ..Default::default()
         };
         let mut t = tracker(dir.path(), Some(&manifest));
         let f = t.root.join("old.txt");

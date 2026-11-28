@@ -34,7 +34,8 @@ use serde_json::json;
 use crate::now_ms;
 use crate::session::{self, NewEvent, SessionStatus, kind};
 use crate::snapshot::{
-    self, MAX_FILE_BYTES, ManifestEntry, SnapshotKind, SnapshotRecord, SnapshotSummary,
+    self, MAX_FILE_BYTES, ManifestEntry, PathEntry, RelPath, SnapshotKind, SnapshotRecord,
+    SnapshotSummary, SymlinkEntry,
 };
 use crate::workspace::{DIR_NAME, Workspace};
 
@@ -49,22 +50,46 @@ pub struct RestorePlan {
     pub create: Vec<ManifestEntry>,
     /// Arquivos cujo conteúdo mudou desde o snapshot.
     pub modify: Vec<ManifestEntry>,
-    /// Arquivos que surgiram depois do snapshot (caminhos relativos).
-    pub delete: Vec<String>,
+    /// Arquivos que surgiram depois do snapshot.
+    pub delete: Vec<RelPath>,
+    /// Symlinks a recriar (ausentes ou apontando para outro destino).
+    pub links_create: Vec<SymlinkEntry>,
+    /// Symlinks que surgiram depois do snapshot (o link é apagado, nunca o destino).
+    pub links_delete: Vec<RelPath>,
+    /// Pastas vazias do snapshot que sumiram.
+    pub dirs_create: Vec<PathEntry>,
+    /// Pastas vazias que surgiram depois do snapshot.
+    pub dirs_delete: Vec<RelPath>,
     pub unchanged: usize,
     /// Entradas do snapshot que hoje caem em pastas ignoradas e não são tocadas.
     pub skipped_ignored: usize,
-    /// Arquivos atuais que não serão apagados nem sobrescritos (grandes demais
-    /// para o snapshot de segurança, ou ilegíveis).
+    /// Arquivos atuais que não serão apagados nem sobrescritos: grandes demais
+    /// ou ilegíveis (agora ou quando o snapshot foi tirado).
     pub protected: Vec<String>,
+    /// Arquivos que ficaram fora do snapshot (grandes ou ilegíveis) e não
+    /// existem mais: não há como trazê-los de volta.
+    pub lost: Vec<String>,
+    /// Pastas (relativas) que o snapshot tinha: nunca são removidas por ficarem vazias.
+    keep_dirs: HashSet<PathBuf>,
 }
 
 impl RestorePlan {
     pub fn is_empty(&self) -> bool {
-        self.create.is_empty() && self.modify.is_empty() && self.delete.is_empty()
+        self.changes() == 0
     }
     pub fn changes(&self) -> usize {
-        self.create.len() + self.modify.len() + self.delete.len()
+        self.created() + self.modified() + self.deleted()
+    }
+    /// Arquivos, symlinks e pastas que serão criados.
+    pub fn created(&self) -> usize {
+        self.create.len() + self.links_create.len() + self.dirs_create.len()
+    }
+    pub fn modified(&self) -> usize {
+        self.modify.len()
+    }
+    /// Arquivos, symlinks e pastas que serão apagados.
+    pub fn deleted(&self) -> usize {
+        self.delete.len() + self.links_delete.len() + self.dirs_delete.len()
     }
 }
 
@@ -99,23 +124,40 @@ pub fn safe_relative(path: &str) -> Result<PathBuf> {
     Ok(out)
 }
 
+/// Estado atual de um arquivo: hash do conteúdo, ou `None` se não dá para
+/// copiá-lo (grande demais ou ilegível).
+struct Current {
+    rel: RelPath,
+    abs_rel: PathBuf,
+    hash: Option<String>,
+}
+
 /// Compara o projeto atual com o snapshot `target`, sem alterar nada.
 pub fn plan(ws: &Workspace, ignore: &[String], target: SnapshotRecord) -> Result<RestorePlan> {
     let manifest = snapshot::load_manifest(ws, &target.hash)?;
     let ignored = snapshot::ignore_set(ignore);
+    let root = &ws.project_root;
+    let is_ignored = |rel: &Path| {
+        rel.components()
+            .any(|c| ignored.contains(c.as_os_str().to_string_lossy().as_ref()))
+    };
+    let v2 = manifest.tracks_links_and_dirs();
 
-    // Estado atual: caminho relativo -> hash (ou None se não pudermos ler).
-    let (paths, _) = snapshot::scan(ws, ignore);
-    let mut current: BTreeMap<String, Option<String>> = BTreeMap::new();
-    for abs in paths {
-        let rel = snapshot::relative(&ws.project_root, &abs);
-        let hash = match fs::metadata(&abs) {
+    // Estado atual, indexado pela chave estável do caminho.
+    let found = snapshot::scan(ws, ignore);
+    let mut current: BTreeMap<String, Current> = BTreeMap::new();
+    for abs in &found.files {
+        let Some(rel) = snapshot::rel_path(root, abs) else {
+            continue;
+        };
+        let hash = match fs::metadata(abs) {
             Ok(m) if m.len() <= MAX_FILE_BYTES => {
-                fs::read(&abs).ok().map(|b| snapshot::hash_bytes(&b))
+                fs::read(abs).ok().map(|b| snapshot::hash_bytes(&b))
             }
             _ => None,
         };
-        current.insert(rel, hash);
+        let abs_rel = abs.strip_prefix(root).unwrap_or(abs).to_path_buf();
+        current.insert(rel.key(), Current { rel, abs_rel, hash });
     }
 
     let mut plan = RestorePlan {
@@ -123,38 +165,131 @@ pub fn plan(ws: &Workspace, ignore: &[String], target: SnapshotRecord) -> Result
         create: Vec::new(),
         modify: Vec::new(),
         delete: Vec::new(),
+        links_create: Vec::new(),
+        links_delete: Vec::new(),
+        dirs_create: Vec::new(),
+        dirs_delete: Vec::new(),
         unchanged: 0,
         skipped_ignored: 0,
         protected: Vec::new(),
+        lost: Vec::new(),
+        keep_dirs: HashSet::new(),
     };
+
+    // O que ficou fora do snapshot nunca é apagado (nem o que está dentro,
+    // se era uma pasta ilegível).
+    let mut untouchable: Vec<PathBuf> = Vec::new();
+    for entry in &manifest.skipped {
+        let rel = snapshot::safe_entry_path(&entry.path, entry.raw.as_deref())?;
+        if !is_ignored(&rel) && fs::symlink_metadata(root.join(&rel)).is_err() {
+            plan.lost.push(entry.path.clone());
+        }
+        untouchable.push(rel);
+    }
+    let is_untouchable = |rel: &Path| untouchable.iter().any(|u| rel.starts_with(u));
+
+    let keep_dir = |rel: &Path, keep: &mut HashSet<PathBuf>| {
+        for a in rel.ancestors().skip(1) {
+            if a.as_os_str().is_empty() || !keep.insert(a.to_path_buf()) {
+                break;
+            }
+        }
+    };
+
     let mut wanted = HashSet::new();
     for entry in manifest.files {
-        let rel = safe_relative(&entry.path)?;
-        if rel
-            .components()
-            .any(|c| ignored.contains(c.as_os_str().to_string_lossy().as_ref()))
-        {
+        // v1 guardava nomes não UTF-8 de forma lossy: não dá para recriá-los.
+        if entry.raw.is_none() && entry.path.contains('\u{FFFD}') {
+            plan.lost.push(entry.path);
+            continue;
+        }
+        let rel = snapshot::safe_entry_path(&entry.path, entry.raw.as_deref())?;
+        if is_ignored(&rel) {
             plan.skipped_ignored += 1;
             continue;
         }
-        wanted.insert(entry.path.clone());
-        match current.get(&entry.path) {
+        keep_dir(&rel, &mut plan.keep_dirs);
+        let key = snapshot::path_key(&entry.path, entry.raw.as_deref());
+        wanted.insert(key.clone());
+        match current.get(&key).map(|c| &c.hash) {
             Some(Some(hash)) if *hash == entry.hash => plan.unchanged += 1,
             Some(Some(_)) => plan.modify.push(entry),
             Some(None) => plan.protected.push(entry.path),
             None => plan.create.push(entry),
         }
     }
-    for (rel, hash) in &current {
-        if wanted.contains(rel) {
+    for (key, cur) in &current {
+        if wanted.contains(key) {
             continue;
         }
-        match hash {
-            Some(_) => plan.delete.push(rel.clone()),
-            None => plan.protected.push(rel.clone()),
+        if cur.hash.is_none() || is_untouchable(&cur.abs_rel) {
+            plan.protected.push(cur.rel.path.clone());
+        } else {
+            plan.delete.push(cur.rel.clone());
+        }
+    }
+
+    if v2 {
+        // Symlinks: comparados pelo destino; o link em si é o que se restaura.
+        let mut wanted_links: BTreeMap<String, (PathBuf, SymlinkEntry)> = BTreeMap::new();
+        for link in manifest.symlinks {
+            let rel = snapshot::safe_entry_path(&link.path, link.raw.as_deref())?;
+            if is_ignored(&rel) {
+                plan.skipped_ignored += 1;
+                continue;
+            }
+            keep_dir(&rel, &mut plan.keep_dirs);
+            wanted_links.insert(
+                snapshot::path_key(&link.path, link.raw.as_deref()),
+                (rel, link),
+            );
+        }
+        for abs in &found.symlinks {
+            let Some(rel) = snapshot::rel_path(root, abs) else {
+                continue;
+            };
+            let key = rel.key();
+            match wanted_links.get(&key) {
+                Some((_, link)) if same_target(abs, link) => {
+                    plan.unchanged += 1;
+                    wanted_links.remove(&key);
+                }
+                Some(_) => {}
+                None if is_untouchable(abs.strip_prefix(root).unwrap_or(abs)) => {
+                    plan.protected.push(rel.path)
+                }
+                None => plan.links_delete.push(rel),
+            }
+        }
+        plan.links_create = wanted_links.into_values().map(|(_, l)| l).collect();
+
+        // Pastas vazias: as do snapshot voltam; as novas (vazias) saem.
+        for dir in manifest.dirs {
+            let rel = snapshot::safe_entry_path(&dir.path, dir.raw.as_deref())?;
+            if is_ignored(&rel) {
+                plan.skipped_ignored += 1;
+                continue;
+            }
+            keep_dir(&rel, &mut plan.keep_dirs);
+            plan.keep_dirs.insert(rel.clone());
+            match fs::symlink_metadata(root.join(&rel)) {
+                Ok(m) if m.is_dir() => plan.unchanged += 1,
+                _ => plan.dirs_create.push(dir),
+            }
+        }
+        for abs in &found.empty_dirs {
+            let abs_rel = abs.strip_prefix(root).unwrap_or(abs);
+            if plan.keep_dirs.contains(abs_rel) || is_untouchable(abs_rel) {
+                continue;
+            }
+            if let Some(rel) = snapshot::rel_path(root, abs) {
+                plan.dirs_delete.push(rel);
+            }
         }
     }
     plan.protected.sort();
+    plan.protected.dedup();
+    plan.lost.sort();
 
     // Nenhuma escrita começa se faltar ou estiver corrompido algum objeto.
     for entry in plan.create.iter().chain(&plan.modify) {
@@ -165,8 +300,24 @@ pub fn plan(ws: &Workspace, ignore: &[String], target: SnapshotRecord) -> Result
     Ok(plan)
 }
 
+/// O symlink em `abs` já aponta para o destino registrado?
+fn same_target(abs: &Path, link: &SymlinkEntry) -> bool {
+    #[cfg(unix)]
+    {
+        snapshot::link_target(abs)
+            .is_some_and(|(t, raw)| t == link.target && raw == link.target_raw)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (abs, link);
+        false
+    }
+}
+
 /// Sessões ainda em andamento (um agente rodando agora).
+/// Antes de contar, fecha as sessões órfãs (processo morto).
 pub fn active_sessions(conn: &Connection) -> Result<i64> {
+    crate::session::reap_stale(conn)?;
     Ok(conn.query_row(
         "SELECT COUNT(*) FROM sessions WHERE status = 'active'",
         [],
@@ -262,9 +413,9 @@ pub fn apply(
                 json!({
                     "snapshot_id": target.id,
                     "backup_id": backup.id,
-                    "created": plan.create.len(),
-                    "modified": plan.modify.len(),
-                    "deleted": plan.delete.len(),
+                    "created": plan.created(),
+                    "modified": plan.modified(),
+                    "deleted": plan.deleted(),
                 }),
             )?;
             session::finish(
@@ -277,9 +428,9 @@ pub fn apply(
             )?;
             Ok(RestoreReport {
                 session_id,
-                created: plan.create.len(),
-                modified: plan.modify.len(),
-                deleted: plan.delete.len(),
+                created: plan.created(),
+                modified: plan.modified(),
+                deleted: plan.deleted(),
                 backup,
             })
         }
@@ -308,26 +459,97 @@ fn write_plan(
     mut record: impl FnMut(&'static str, &str) -> Result<()>,
 ) -> Result<()> {
     let root = &ws.project_root;
-    for rel in &plan.delete {
-        let abs = root.join(safe_relative(rel)?);
-        ensure_no_symlink_parents(root, &abs)?;
-        fs::remove_file(&abs).with_context(|| format!("não foi possível apagar {rel}"))?;
-        remove_empty_parents(root, &abs);
-        record(kind::FILE_DELETED, rel)?;
+    let keep: HashSet<PathBuf> = plan.keep_dirs.iter().map(|d| root.join(d)).collect();
+
+    // 1. Arquivos e symlinks novos (o link é apagado, nunca o destino).
+    for (rels, event_kind) in [
+        (&plan.delete, kind::FILE_DELETED),
+        (&plan.links_delete, kind::FILE_DELETED),
+    ] {
+        for rel in rels {
+            let abs = root.join(snapshot::safe_entry_path(&rel.path, rel.raw.as_deref())?);
+            ensure_no_symlink_parents(root, &abs)?;
+            fs::remove_file(&abs)
+                .with_context(|| format!("não foi possível apagar {}", rel.path))?;
+            remove_empty_parents(root, &abs, &keep);
+            record(event_kind, &rel.path)?;
+        }
     }
+    // 2. Pastas vazias novas, das mais fundas para as mais rasas.
+    let mut dirs: Vec<_> = plan.dirs_delete.iter().collect();
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.path.matches('/').count()));
+    for rel in dirs {
+        let abs = root.join(snapshot::safe_entry_path(&rel.path, rel.raw.as_deref())?);
+        ensure_no_symlink_parents(root, &abs)?;
+        match fs::remove_dir(&abs) {
+            Ok(()) => remove_empty_parents(root, &abs, &keep),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(e).with_context(|| format!("não foi possível apagar {}/", rel.path));
+            }
+        }
+    }
+    // 3. Pastas vazias do snapshot.
+    for dir in &plan.dirs_create {
+        let abs = root.join(snapshot::safe_entry_path(&dir.path, dir.raw.as_deref())?);
+        create_parents(root, &abs)?;
+        match fs::symlink_metadata(&abs) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => bail!("{} existe e não é uma pasta", abs.display()),
+            Err(_) => fs::create_dir(&abs)
+                .with_context(|| format!("não foi possível criar {}/", dir.path))?,
+        }
+    }
+    // 4. Conteúdo dos arquivos.
     for (entries, event_kind) in [
         (&plan.create, kind::FILE_CREATED),
         (&plan.modify, kind::FILE_MODIFIED),
     ] {
         for entry in entries {
             let bytes = snapshot::read_object(ws, &entry.hash)?;
-            let abs = root.join(safe_relative(&entry.path)?);
+            let abs = root.join(snapshot::safe_entry_path(
+                &entry.path,
+                entry.raw.as_deref(),
+            )?);
             write_file(root, &abs, &bytes)
                 .with_context(|| format!("não foi possível restaurar {}", entry.path))?;
             record(event_kind, &entry.path)?;
         }
     }
+    // 5. Symlinks, por último: nada mais é escrito depois deles.
+    for link in &plan.links_create {
+        let abs = root.join(snapshot::safe_entry_path(&link.path, link.raw.as_deref())?);
+        create_link(root, &abs, link)
+            .with_context(|| format!("não foi possível recriar o symlink {}", link.path))?;
+        record(kind::FILE_CREATED, &link.path)?;
+    }
     Ok(())
+}
+
+#[cfg(unix)]
+fn create_link(root: &Path, abs: &Path, link: &SymlinkEntry) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    create_parents(root, abs)?;
+    let target: PathBuf = match &link.target_raw {
+        Some(raw) => {
+            let bytes = snapshot::from_hex(raw)
+                .with_context(|| format!("destino inválido no snapshot: {}", link.target))?;
+            std::ffi::OsStr::from_bytes(&bytes).into()
+        }
+        None => link.target.clone().into(),
+    };
+    match fs::symlink_metadata(abs) {
+        Ok(m) if m.file_type().is_symlink() => fs::remove_file(abs)?,
+        Ok(_) => bail!("{} já existe e não é um symlink", abs.display()),
+        Err(_) => {}
+    }
+    std::os::unix::fs::symlink(target, abs)?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn create_link(_root: &Path, abs: &Path, _link: &SymlinkEntry) -> Result<()> {
+    bail!("symlinks só são restaurados no Unix: {}", abs.display())
 }
 
 /// Recusa caminhos que atravessam um symlink (poderiam levar para fora do projeto).
@@ -395,11 +617,12 @@ fn write_file(root: &Path, abs: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Remove pastas que ficaram vazias após apagar `abs`, sem subir além da raiz.
-fn remove_empty_parents(root: &Path, abs: &Path) {
+/// Remove pastas que ficaram vazias após apagar `abs`, sem subir além da raiz
+/// e sem tocar nas pastas que o snapshot tinha.
+fn remove_empty_parents(root: &Path, abs: &Path, keep: &HashSet<PathBuf>) {
     let mut dir = abs.parent();
     while let Some(d) = dir {
-        if d == root || !d.starts_with(root) || fs::remove_dir(d).is_err() {
+        if d == root || !d.starts_with(root) || keep.contains(d) || fs::remove_dir(d).is_err() {
             break;
         }
         dir = d.parent();
@@ -542,7 +765,13 @@ mod tests {
             plan.create.iter().map(|e| &e.path).collect::<Vec<_>>(),
             ["README.md"]
         );
-        assert_eq!(plan.delete, ["lixo/novo.txt"]);
+        assert_eq!(
+            plan.delete
+                .iter()
+                .map(|r| r.path.as_str())
+                .collect::<Vec<_>>(),
+            ["lixo/novo.txt"]
+        );
 
         // Restaurar.
         let report = p.restore(&before);
@@ -734,7 +963,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn refuses_to_write_through_symlinked_directory() {
+    fn symlinked_directory_is_replaced_without_writing_through_it() {
         use std::os::unix::fs::symlink;
         let p = Project::new();
         p.write("dir/a.txt", "1");
@@ -744,9 +973,125 @@ mod tests {
         symlink(outside.path(), p.path("dir")).unwrap();
 
         let plan = p.plan(&before);
-        let err = apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap_err();
-        assert!(format!("{err:#}").contains("symlink"), "{err:#}");
-        assert!(!outside.path().join("a.txt").exists());
+        assert_eq!(plan.links_delete.len(), 1);
+        apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap();
+        assert!(!outside.path().join("a.txt").exists(), "nada escrito fora");
+        assert!(fs::symlink_metadata(p.path("dir")).unwrap().is_dir());
+        assert_eq!(p.read("dir/a.txt"), "1");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_names_round_trip() {
+        use std::os::unix::ffi::OsStrExt;
+        let p = Project::new();
+        let name = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+        fs::write(p.path(".").join(name), "v1").unwrap();
+        let before = p.run_snapshot();
+        fs::write(p.path(".").join(name), "v2").unwrap();
+        let novo = std::ffi::OsStr::from_bytes(b"novo\xff.txt");
+        fs::write(p.path(".").join(novo), "x").unwrap();
+
+        let plan = p.plan(&before);
+        assert_eq!((plan.modify.len(), plan.delete.len()), (1, 1));
+        apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap();
+        assert_eq!(fs::read(p.path(".").join(name)).unwrap(), b"v1");
+        assert!(!p.path(".").join(novo).exists());
+
+        fs::remove_file(p.path(".").join(name)).unwrap();
+        let plan = p.plan(&before);
+        assert_eq!(plan.create.len(), 1);
+        apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap();
+        assert_eq!(fs::read(p.path(".").join(name)).unwrap(), b"v1");
+    }
+
+    #[test]
+    fn files_left_out_of_the_snapshot_are_never_deleted() {
+        let p = Project::new();
+        p.write("a.txt", "1");
+        let big = p.path("grande.bin");
+        fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_FILE_BYTES + 1)
+            .unwrap();
+        let before = p.run_snapshot();
+        p.write("a.txt", "2");
+
+        let plan = p.plan(&before);
+        assert!(plan.delete.is_empty(), "{:?}", plan.delete);
+        assert_eq!(plan.protected, ["grande.bin"]);
+        apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap();
+        assert!(big.exists());
+        assert_eq!(p.read("a.txt"), "1");
+
+        fs::remove_file(&big).unwrap();
+        assert_eq!(p.plan(&before).lost, ["grande.bin"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_restored_as_links() {
+        use std::os::unix::fs::symlink;
+        let p = Project::new();
+        p.write("alvo.txt", "conteudo");
+        symlink("alvo.txt", p.path("link")).unwrap();
+        let before = p.run_snapshot();
+
+        fs::remove_file(p.path("link")).unwrap();
+        symlink("outro", p.path("novo-link")).unwrap();
+        let plan = p.plan(&before);
+        assert_eq!((plan.links_create.len(), plan.links_delete.len()), (1, 1));
+        apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap();
+        assert_eq!(
+            fs::read_link(p.path("link")).unwrap(),
+            Path::new("alvo.txt")
+        );
+        assert!(fs::symlink_metadata(p.path("novo-link")).is_err());
+
+        // Destino trocado: o link é refeito, o arquivo de destino não é tocado.
+        fs::remove_file(p.path("link")).unwrap();
+        symlink("alvo-errado", p.path("link")).unwrap();
+        let plan = p.plan(&before);
+        assert_eq!(plan.links_create.len(), 1);
+        apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap();
+        assert_eq!(
+            fs::read_link(p.path("link")).unwrap(),
+            Path::new("alvo.txt")
+        );
+        assert_eq!(p.read("alvo.txt"), "conteudo");
+        assert!(p.plan(&before).is_empty());
+    }
+
+    #[test]
+    fn empty_directories_are_restored_and_removed() {
+        let p = Project::new();
+        fs::create_dir_all(p.path("vazia/sub")).unwrap();
+        p.write("cheia/a.txt", "1");
+        let before = p.run_snapshot();
+
+        fs::remove_dir_all(p.path("vazia")).unwrap();
+        fs::create_dir_all(p.path("nova/funda")).unwrap();
+        fs::remove_file(p.path("cheia/a.txt")).unwrap();
+        let plan = p.plan(&before);
+        assert_eq!(plan.dirs_create.len(), 1);
+        assert_eq!(plan.dirs_delete.len(), 1);
+        apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap();
+        assert!(p.path("vazia/sub").is_dir());
+        assert!(!p.path("nova").exists());
+        assert_eq!(p.read("cheia/a.txt"), "1");
+        assert!(p.plan(&before).is_empty());
+    }
+
+    #[test]
+    fn deleting_a_file_keeps_directories_the_snapshot_had() {
+        let p = Project::new();
+        fs::create_dir_all(p.path("logs")).unwrap();
+        let before = p.run_snapshot();
+        p.write("logs/novo.log", "x");
+        let plan = p.plan(&before);
+        apply(&p.conn, &p.ws, &p.ignore, &plan, false).unwrap();
+        assert!(p.path("logs").is_dir());
+        assert!(!p.path("logs/novo.log").exists());
     }
 
     #[test]

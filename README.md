@@ -121,6 +121,7 @@ ianinja-agenttrace init                       # 1. cria .agenttrace/
 echo ".agenttrace/" >> .gitignore             #    (nunca versione essa pasta)
 
 ianinja-agenttrace run "aider --yes-always -m 'adicione logs'"   # 2. roda o agente
+ianinja-agenttrace autosave                   #    ou deixe ligado: salva sozinho quando a IA abre
 
 ianinja-agenttrace watch                      # 3. (em outro terminal) acompanha ao vivo
 ianinja-agenttrace serve                      #    ou abre o dashboard: http://127.0.0.1:4545
@@ -140,6 +141,7 @@ O tutorial completo está em [docs/comecando.md](docs/comecando.md).
 | [`watch`](docs/comandos.md#watch) | `tail -f` da caixa-preta: eventos coloridos no terminal, ou JSON com `--json`. |
 | [`restore [alvo]`](docs/comandos.md#restore) | Volta ao snapshot anterior ao último `run`, ou a qualquer snapshot ou sessão. |
 | [`snapshot`](docs/comandos.md#snapshot) | Cria um ponto de restauração manual (`-m "antes da refatoração"`) ou lista os existentes (`--list`). |
+| [`autosave`](docs/comandos.md#autosave) | Snapshot automático assim que um agente de IA (claude, codex, aider...) abre no projeto. |
 | [`serve`](docs/comandos.md#serve) | API HTTP local e dashboard web em `127.0.0.1:4545`. |
 
 ```text

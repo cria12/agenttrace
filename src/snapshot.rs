@@ -19,22 +19,208 @@ use serde::{Deserialize, Serialize};
 
 use crate::workspace::{DIR_NAME, Workspace};
 
-/// Arquivos maiores que isto ficam fora do snapshot (contados em `skipped`).
+/// Arquivos maiores que isto ficam fora do snapshot (registrados em `skipped`).
 pub const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
-pub const MANIFEST_VERSION: u32 = 1;
+/// v2: nomes não UTF-8 (`raw`), arquivos pulados, pastas vazias e symlinks.
+pub const MANIFEST_VERSION: u32 = 2;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ManifestEntry {
     /// Caminho relativo à raiz do projeto, com `/` como separador.
     pub path: String,
+    /// Bytes exatos do caminho em hex, quando `path` não os representa
+    /// (nome não UTF-8 ou com `\`). Só existe no Unix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
     pub hash: String,
     pub size: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Um caminho sem conteúdo associado (arquivo pulado ou pasta vazia).
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PathEntry {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SymlinkEntry {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
+    /// Destino do link, como `readlink` devolve (não é seguido).
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_raw: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     pub version: u32,
     pub files: Vec<ManifestEntry>,
+    /// Arquivos (ou pastas ilegíveis) que existiam mas não foram copiados:
+    /// grandes demais ou ilegíveis. O restore nunca os apaga.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<PathEntry>,
+    /// Pastas vazias (as demais são implícitas nos caminhos dos arquivos).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dirs: Vec<PathEntry>,
+    /// Symlinks (só no Unix). Nunca são seguidos.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symlinks: Vec<SymlinkEntry>,
+}
+
+impl Manifest {
+    /// Manifestos v1 não registravam symlinks nem pastas vazias: o restore
+    /// não deve mexer neles.
+    pub fn tracks_links_and_dirs(&self) -> bool {
+        self.version >= 2
+    }
+}
+
+/// Caminho relativo com a chave estável usada para comparar árvores.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RelPath {
+    /// Forma legível (com `\u{FFFD}` no lugar de bytes inválidos).
+    pub path: String,
+    /// Bytes exatos em hex, quando `path` não basta.
+    pub raw: Option<String>,
+}
+
+impl RelPath {
+    pub fn key(&self) -> String {
+        path_key(&self.path, self.raw.as_deref())
+    }
+
+    pub fn entry(&self) -> PathEntry {
+        PathEntry {
+            path: self.path.clone(),
+            raw: self.raw.clone(),
+        }
+    }
+}
+
+/// Chave de comparação: os bytes exatos quando existem, senão o caminho.
+pub fn path_key(path: &str, raw: Option<&str>) -> String {
+    match raw {
+        Some(raw) => format!("\0{raw}"),
+        None => path.to_owned(),
+    }
+}
+
+pub fn to_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+}
+
+pub fn from_hex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+/// Converte bytes de um nome (ou destino de link) em texto + hex opcional.
+fn text_and_raw(bytes: &[u8]) -> (String, Option<String>) {
+    match std::str::from_utf8(bytes) {
+        Ok(s) if !s.contains('\\') => (s.to_owned(), None),
+        _ => (
+            String::from_utf8_lossy(bytes).into_owned(),
+            Some(to_hex(bytes)),
+        ),
+    }
+}
+
+/// Caminho de `abs` relativo a `root`. `None` só quando não dá para
+/// representá-lo (fora da raiz, ou nome inválido fora do Unix).
+pub fn rel_path(root: &Path, abs: &Path) -> Option<RelPath> {
+    let rel = abs.strip_prefix(root).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut bytes = Vec::new();
+        for c in rel.components() {
+            let std::path::Component::Normal(name) = c else {
+                return None;
+            };
+            if !bytes.is_empty() {
+                bytes.push(b'/');
+            }
+            bytes.extend_from_slice(name.as_bytes());
+        }
+        if bytes.is_empty() {
+            return None;
+        }
+        let (path, raw) = text_and_raw(&bytes);
+        Some(RelPath { path, raw })
+    }
+    #[cfg(not(unix))]
+    {
+        let mut parts = Vec::new();
+        for c in rel.components() {
+            let std::path::Component::Normal(name) = c else {
+                return None;
+            };
+            parts.push(name.to_str()?);
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        Some(RelPath {
+            path: parts.join("/"),
+            raw: None,
+        })
+    }
+}
+
+/// Destino de um symlink como texto + hex opcional.
+#[cfg(unix)]
+pub fn link_target(abs: &Path) -> Option<(String, Option<String>)> {
+    use std::os::unix::ffi::OsStrExt;
+    let target = fs::read_link(abs).ok()?;
+    Some(text_and_raw(target.as_os_str().as_bytes()))
+}
+
+/// Valida um caminho vindo de um manifesto e o converte para relativo ao
+/// projeto. Recusa absolutos, `..`, `.`, segmentos vazios e `.agenttrace`.
+pub fn safe_entry_path(path: &str, raw: Option<&str>) -> Result<PathBuf> {
+    let Some(raw) = raw else {
+        return crate::restore::safe_relative(path);
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Some(bytes) = from_hex(raw) else {
+            bail!("caminho inválido no snapshot: {path}");
+        };
+        let mut out = PathBuf::new();
+        for seg in bytes.split(|b| *b == b'/') {
+            if seg.is_empty()
+                || seg.contains(&0)
+                || seg == b"."
+                || seg == b".."
+                || seg == DIR_NAME.as_bytes()
+            {
+                bail!("caminho inseguro no snapshot: {path}");
+            }
+            out.push(std::ffi::OsStr::from_bytes(seg));
+        }
+        Ok(out)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = raw;
+        bail!("o snapshot tem um nome de arquivo que não existe fora do Unix: {path}")
+    }
 }
 
 /// Por que o snapshot foi tirado.
@@ -46,6 +232,8 @@ pub enum SnapshotKind {
     Manual,
     /// Tirado automaticamente antes de um restore, para que ele possa ser desfeito.
     PreRestore,
+    /// Auto-save: tirado quando um agente de IA abriu no projeto.
+    Auto,
 }
 
 impl SnapshotKind {
@@ -54,6 +242,7 @@ impl SnapshotKind {
             Self::Run => "run",
             Self::Manual => "manual",
             Self::PreRestore => "pre_restore",
+            Self::Auto => "auto",
         }
     }
 
@@ -62,6 +251,7 @@ impl SnapshotKind {
             "run" => Self::Run,
             "manual" => Self::Manual,
             "pre_restore" => Self::PreRestore,
+            "auto" => Self::Auto,
             other => bail!("tipo de snapshot desconhecido: {other}"),
         })
     }
@@ -111,29 +301,52 @@ fn write_once(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn collect(dir: &Path, ignore: &HashSet<&str>, out: &mut Vec<PathBuf>, skipped: &mut usize) {
+/// O que uma varredura da árvore encontrou (caminhos absolutos).
+#[derive(Debug, Default)]
+pub struct Scan {
+    pub files: Vec<PathBuf>,
+    /// Symlinks (só no Unix; no Windows ficam de fora como antes).
+    pub symlinks: Vec<PathBuf>,
+    /// Pastas sem nenhuma entrada.
+    pub empty_dirs: Vec<PathBuf>,
+    /// Pastas que não puderam ser listadas.
+    pub unreadable_dirs: Vec<PathBuf>,
+    /// Entradas que não deu nem para identificar (sem caminho confiável).
+    pub unreadable: usize,
+}
+
+fn collect(dir: &Path, ignore: &HashSet<&str>, out: &mut Scan) {
     let Ok(entries) = fs::read_dir(dir) else {
-        *skipped += 1;
+        out.unreadable_dirs.push(dir.to_path_buf());
         return;
     };
+    let mut any = false;
     for entry in entries {
+        any = true;
         let Ok(entry) = entry else {
-            *skipped += 1;
+            out.unreadable += 1;
             continue;
         };
         if ignore.contains(entry.file_name().to_string_lossy().as_ref()) {
             continue;
         }
         let Ok(ft) = entry.file_type() else {
-            *skipped += 1;
+            out.unreadable += 1;
             continue;
         };
-        // Symlinks ficam de fora: evitam ciclos e saída da árvore do projeto.
-        if ft.is_dir() {
-            collect(&entry.path(), ignore, out, skipped);
+        // Symlinks nunca são seguidos: evitam ciclos e saída da árvore.
+        if ft.is_symlink() {
+            if cfg!(unix) {
+                out.symlinks.push(entry.path());
+            }
+        } else if ft.is_dir() {
+            collect(&entry.path(), ignore, out);
         } else if ft.is_file() {
-            out.push(entry.path());
+            out.files.push(entry.path());
         }
+    }
+    if !any {
+        out.empty_dirs.push(dir.to_path_buf());
     }
 }
 
@@ -144,64 +357,95 @@ pub fn ignore_set(ignore: &[String]) -> HashSet<&str> {
     set
 }
 
-/// Arquivos regulares do projeto fora das pastas ignoradas (sem seguir
-/// symlinks). Devolve os caminhos absolutos e quantas entradas não puderam ser
-/// lidas.
-pub fn scan(ws: &Workspace, ignore: &[String]) -> (Vec<PathBuf>, usize) {
+/// Varre o projeto fora das pastas ignoradas, sem seguir symlinks. A raiz
+/// nunca conta como pasta vazia.
+pub fn scan(ws: &Workspace, ignore: &[String]) -> Scan {
     let ignore = ignore_set(ignore);
-    let mut paths = Vec::new();
-    let mut skipped = 0;
-    collect(&ws.project_root, &ignore, &mut paths, &mut skipped);
-    (paths, skipped)
+    let mut out = Scan::default();
+    collect(&ws.project_root, &ignore, &mut out);
+    out.empty_dirs.retain(|d| d != &ws.project_root);
+    out
 }
 
 pub fn hash_bytes(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
 
-pub fn relative(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 /// Lê a árvore do projeto, grava os objetos e o manifesto. Não toca no banco.
+/// O terceiro valor conta o que ficou de fora (pulados + ilegíveis).
 pub fn capture(ws: &Workspace, ignore: &[String]) -> Result<(String, Manifest, usize)> {
-    let (paths, mut skipped) = scan(ws, ignore);
+    let found = scan(ws, ignore);
+    let root = &ws.project_root;
+    let mut unreadable = found.unreadable;
+    let mut manifest = Manifest {
+        version: MANIFEST_VERSION,
+        ..Default::default()
+    };
 
-    let mut files = Vec::with_capacity(paths.len());
-    for path in paths {
+    for path in found.unreadable_dirs {
+        match rel_path(root, &path) {
+            Some(rel) => manifest.skipped.push(rel.entry()),
+            None => unreadable += 1,
+        }
+    }
+    for path in found.files {
+        let Some(rel) = rel_path(root, &path) else {
+            unreadable += 1;
+            continue;
+        };
         let too_big = fs::metadata(&path)
             .map(|m| m.len() > MAX_FILE_BYTES)
             .unwrap_or(true);
-        if too_big {
-            skipped += 1;
-            continue;
-        }
-        let Ok(bytes) = fs::read(&path) else {
-            skipped += 1;
+        let bytes = if too_big { None } else { fs::read(&path).ok() };
+        let Some(bytes) = bytes else {
+            manifest.skipped.push(rel.entry());
             continue;
         };
         let hash = hash_bytes(&bytes);
         write_once(&object_path(ws, &hash), &bytes)?;
-        files.push(ManifestEntry {
-            path: relative(&ws.project_root, &path),
+        manifest.files.push(ManifestEntry {
+            path: rel.path,
+            raw: rel.raw,
             hash,
             size: bytes.len() as u64,
         });
     }
-    files.sort_by(|a, b| a.path.cmp(&b.path));
+    for path in found.empty_dirs {
+        match rel_path(root, &path) {
+            Some(rel) => manifest.dirs.push(rel.entry()),
+            None => unreadable += 1,
+        }
+    }
+    #[cfg(unix)]
+    for path in found.symlinks {
+        match (rel_path(root, &path), link_target(&path)) {
+            (Some(rel), Some((target, target_raw))) => manifest.symlinks.push(SymlinkEntry {
+                path: rel.path,
+                raw: rel.raw,
+                target,
+                target_raw,
+            }),
+            _ => unreadable += 1,
+        }
+    }
+    let by_key = |p: &str, r: &Option<String>| path_key(p, r.as_deref());
+    manifest
+        .files
+        .sort_by_cached_key(|e| by_key(&e.path, &e.raw));
+    manifest
+        .skipped
+        .sort_by_cached_key(|e| by_key(&e.path, &e.raw));
+    manifest
+        .dirs
+        .sort_by_cached_key(|e| by_key(&e.path, &e.raw));
+    manifest
+        .symlinks
+        .sort_by_cached_key(|e| by_key(&e.path, &e.raw));
 
-    let manifest = Manifest {
-        version: MANIFEST_VERSION,
-        files,
-    };
     let json = serde_json::to_vec(&manifest)?;
     let hash = hash_bytes(&json);
     write_once(&manifest_path(ws, &hash), &json)?;
+    let skipped = unreadable + manifest.skipped.len();
     Ok((hash, manifest, skipped))
 }
 
@@ -244,6 +488,12 @@ pub fn load_manifest(ws: &Workspace, hash: &str) -> Result<Manifest> {
             path.display()
         );
     }
+    if manifest.version > MANIFEST_VERSION {
+        bail!(
+            "manifesto v{} é de uma versão mais nova do AgentTrace (esta lê até v{MANIFEST_VERSION}); atualize o ianinja-agenttrace",
+            manifest.version
+        );
+    }
     Ok(manifest)
 }
 
@@ -283,6 +533,7 @@ impl SnapshotRecord {
             SnapshotKind::Run => format!("antes de `{}`", self.command.as_deref().unwrap_or("?")),
             SnapshotKind::Manual => "snapshot manual".into(),
             SnapshotKind::PreRestore => "antes de um restore".into(),
+            SnapshotKind::Auto => "auto-save".into(),
         }
     }
 }
@@ -333,19 +584,19 @@ pub const MIN_PREFIX: usize = 4;
 
 /// Resolve o alvo de um restore.
 ///
-/// - sem alvo: o snapshot do `run` mais recente (o projeto antes da última
-///   ação de agente);
+/// - sem alvo: o snapshot de `run` ou de auto-save mais recente (o projeto
+///   antes da última ação de agente);
 /// - id (ou prefixo) de snapshot, hash de snapshot, ou id de sessão (usa o
 ///   primeiro snapshot daquela sessão).
 pub fn resolve(conn: &Connection, target: Option<&str>) -> Result<SnapshotRecord> {
     let Some(target) = target.map(str::trim) else {
         return query_records(
             conn,
-            "WHERE s.kind = 'run' ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1",
+            "WHERE s.kind IN ('run', 'auto') ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1",
             [],
         )?
         .pop()
-        .context("nenhum snapshot de `run` encontrado; rode um agente com `ianinja-agenttrace run` ou informe o snapshot");
+        .context("nenhum snapshot de `run` ou auto-save encontrado; rode um agente com `ianinja-agenttrace run`, deixe `ianinja-agenttrace autosave` ligado ou informe o snapshot");
     };
     if target.len() < MIN_PREFIX {
         bail!("informe ao menos {MIN_PREFIX} caracteres do snapshot ({target:?} é curto demais)");

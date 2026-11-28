@@ -8,7 +8,7 @@ use ianinja_agenttrace::config::Config;
 use ianinja_agenttrace::restore::{self, RestorePlan};
 use ianinja_agenttrace::runner::{self, RunOptions};
 use ianinja_agenttrace::workspace::{self, Workspace};
-use ianinja_agenttrace::{db, format_utc, server, snapshot, watch};
+use ianinja_agenttrace::{autosave, db, format_utc, server, snapshot, watch};
 
 /// IA Ninja AgentTrace: a caixa-preta dos seus agentes de IA.
 #[derive(Debug, Parser)]
@@ -36,7 +36,9 @@ enum Command {
         /// Diretório dentro do projeto (padrão: diretório atual).
         #[arg(long, short = 'p', value_name = "DIR")]
         path: Option<PathBuf>,
-        /// Comando a executar (via shell).
+        /// Comando a executar (via shell). Um argumento só vai ao shell como
+        /// está; vários são unidos com aspas onde preciso, para que
+        /// `run -- ls "meu arquivo"` funcione como o esperado.
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
     },
@@ -97,6 +99,20 @@ enum Command {
         #[arg(long, short = 'p', value_name = "DIR")]
         path: Option<PathBuf>,
     },
+    /// Auto-save: tira um snapshot sempre que um agente de IA abre no projeto.
+    ///
+    /// Fica de olho nos processos do sistema; quando um agente da lista
+    /// (claude, codex, aider, gemini...) começa a rodar dentro do projeto, o
+    /// estado atual é salvo antes que ele mexa em algo. `restore` sem alvo
+    /// volta a esse ponto. Lista e intervalo em `autosave` no config.json.
+    Autosave {
+        /// Salva uma vez para cada agente já aberto e sai, sem acompanhar.
+        #[arg(long)]
+        once: bool,
+        /// Diretório dentro do projeto (padrão: diretório atual).
+        #[arg(long, short = 'p', value_name = "DIR")]
+        path: Option<PathBuf>,
+    },
     /// Sobe a API HTTP local e o dashboard web em 127.0.0.1.
     ///
     /// Abra http://127.0.0.1:4545 no navegador. Logs controlados por RUST_LOG (ex.: RUST_LOG=debug).
@@ -131,7 +147,7 @@ fn print_plan(plan: &RestorePlan) {
     let snap = &plan.snapshot;
     println!(
         "Snapshot {} · {} UTC · {}",
-        short(&snap.id),
+        &snap.id[..8.min(snap.id.len())],
         format_utc(snap.created_at),
         snap.describe()
     );
@@ -140,7 +156,11 @@ fn print_plan(plan: &RestorePlan) {
         .iter()
         .map(|e| ('+', e.path.as_str()))
         .chain(plan.modify.iter().map(|e| ('~', e.path.as_str())))
-        .chain(plan.delete.iter().map(|p| ('-', p.as_str())));
+        .chain(plan.dirs_create.iter().map(|d| ('+', d.path.as_str())))
+        .chain(plan.links_create.iter().map(|l| ('+', l.path.as_str())))
+        .chain(plan.delete.iter().map(|p| ('-', p.path.as_str())))
+        .chain(plan.links_delete.iter().map(|p| ('-', p.path.as_str())))
+        .chain(plan.dirs_delete.iter().map(|p| ('-', p.path.as_str())));
     for (sign, path) in lines.take(MAX) {
         println!("  {sign} {path}");
     }
@@ -149,9 +169,9 @@ fn print_plan(plan: &RestorePlan) {
     }
     println!(
         "{} recriado(s), {} revertido(s), {} apagado(s), {} inalterado(s)",
-        plan.create.len(),
-        plan.modify.len(),
-        plan.delete.len(),
+        plan.created(),
+        plan.modified(),
+        plan.deleted(),
         plan.unchanged
     );
     if plan.skipped_ignored > 0 {
@@ -165,6 +185,13 @@ fn print_plan(plan: &RestorePlan) {
             "  • {} arquivo(s) grandes/ilegíveis preservados: {}",
             plan.protected.len(),
             plan.protected.join(", ")
+        );
+    }
+    if !plan.lost.is_empty() {
+        println!(
+            "  • {} arquivo(s) ficaram fora do snapshot e não podem voltar: {}",
+            plan.lost.len(),
+            plan.lost.join(", ")
         );
     }
 }
@@ -236,7 +263,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let outcome = runner::run(
                 &ws,
                 RunOptions {
-                    command: command.join(" "),
+                    command: join_command(&command),
                     agent_name: agent,
                     echo: true,
                 },
@@ -262,7 +289,15 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 "  linhas    {} stdout · {} stderr",
                 outcome.stdout_lines, outcome.stderr_lines
             );
-            eprintln!("  arquivos  {} mudanças registradas", outcome.file_changes);
+            eprintln!(
+                "  arquivos  {} {}",
+                outcome.file_changes,
+                if outcome.file_changes == 1 {
+                    "mudança registrada"
+                } else {
+                    "mudanças registradas"
+                }
+            );
             eprintln!(
                 "  snapshot  {} ({} arquivos)",
                 &outcome.snapshot.hash[..12],
@@ -313,7 +348,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             );
             if snap.skipped > 0 {
                 println!(
-                    "  • {} arquivo(s) ignorados (symlinks ou maiores que 50 MB)",
+                    "  • {} arquivo(s) fora do snapshot (maiores que 50 MB ou ilegíveis); o restore nunca os apaga",
                     snap.skipped
                 );
             }
@@ -395,6 +430,48 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             watch::follow(&conn, &opts, &mut stdout.lock(), stop).await?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Autosave { once, path } => {
+            let (ws, conn, config) = discover(path)?;
+            conn.busy_timeout(std::time::Duration::from_secs(5))?;
+            let agents = &config.autosave.agents;
+            if agents.is_empty() {
+                anyhow::bail!("a lista `autosave.agents` do config.json está vazia");
+            }
+            let mut scanner = autosave::Scanner::new(&ws.project_root, agents);
+            let interval = std::time::Duration::from_millis(config.autosave.interval_ms.max(200));
+            if !once {
+                eprintln!(
+                    "AgentTrace · auto-save ligado em {} (Ctrl-C para sair)",
+                    ws.project_root.display()
+                );
+                eprintln!("  agentes: {}", agents.join(", "));
+            }
+            let mut signals = runner::TermSignals::new();
+            loop {
+                for agent in scanner.scan() {
+                    match autosave::save(&conn, &ws, &config.ignore, &agent) {
+                        Ok(snap) => println!(
+                            "{}  {} abriu (pid {}) · snapshot {} · {} arquivos",
+                            format_utc(ianinja_agenttrace::now_ms()),
+                            agent.agent,
+                            agent.pid,
+                            short(&snap.id),
+                            snap.files
+                        ),
+                        Err(e) => eprintln!("auto-save de {} falhou: {e:#}", agent.agent),
+                    }
+                }
+                if once {
+                    break;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(interval) => {}
+                    _ = tokio::signal::ctrl_c() => break,
+                    _ = signals.recv() => break,
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Serve { port, path } => {
             init_tracing();
             let start = match path {
@@ -416,4 +493,56 @@ fn init_tracing() {
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .init();
+}
+
+/// Monta a linha de comando para o shell. Um argumento só é usado como veio
+/// (`run "cmd | outro"`); com vários, cada um que tenha espaço ou caractere
+/// especial ganha aspas, para o shell receber exatamente os mesmos argumentos.
+fn join_command(args: &[String]) -> String {
+    if let [one] = args {
+        return one.clone();
+    }
+    args.iter()
+        .map(|a| shell_quote(a))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn shell_quote(arg: &str) -> String {
+    let plain = !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c));
+    if plain {
+        return arg.to_string();
+    }
+    if cfg!(windows) {
+        format!("\"{}\"", arg.replace('"', "\"\""))
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn single_argument_goes_to_the_shell_untouched() {
+        assert_eq!(join_command(&v(&["echo a | wc -l"])), "echo a | wc -l");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn several_arguments_are_quoted_when_needed() {
+        assert_eq!(join_command(&v(&["ls", "-la", "src/"])), "ls -la src/");
+        assert_eq!(
+            join_command(&v(&["echo", "meu arquivo", "it's", ""])),
+            "echo 'meu arquivo' 'it'\\''s' ''"
+        );
+    }
 }
