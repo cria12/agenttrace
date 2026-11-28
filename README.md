@@ -54,11 +54,40 @@ Baixe o arquivo do seu sistema em
 `ianinja-agenttrace` em uma pasta do `PATH`:
 
 ```bash
-tar xzf ianinja-agenttrace-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+tar xzf ianinja-agenttrace-v0.1.1-x86_64-unknown-linux-gnu.tar.gz
 install -m 0755 ianinja-agenttrace-*/ianinja-agenttrace ~/.local/bin/
 ```
 
-### A partir do código
+### Windows
+
+No PowerShell, o instalador baixa o `.zip` da última release, confere o
+SHA-256, instala em `%LOCALAPPDATA%\Programs\ianinja-agenttrace` e adiciona a
+pasta ao `PATH` do usuário:
+
+```powershell
+irm https://raw.githubusercontent.com/cria12/agenttrace/main/install.ps1 | iex
+```
+
+Ou à mão: baixe `ianinja-agenttrace-<versão>-x86_64-pc-windows-msvc.zip` em
+[Releases](https://github.com/cria12/agenttrace/releases), extraia e ponha o
+`ianinja-agenttrace.exe` numa pasta do `PATH`.
+
+| Opção do `install.ps1` | Efeito |
+|---|---|
+| `-Version v0.1.1` | Instala uma release específica |
+| `-InstallDir DIR` | Instala em outra pasta |
+| `-FromSource` | Compila com `cargo` a partir do repositório clonado |
+| `-NoDashboard` | Com `-FromSource`, pula o build do dashboard |
+| `-Uninstall` | Remove o binário e tira a pasta do `PATH` |
+
+No Windows o `run` executa o comando pelo `cmd.exe` (no Linux e no macOS, pelo
+`sh`). Dentro do comando, use aspas duplas em vez de simples:
+
+```powershell
+ianinja-agenttrace run "claude -p ""migre os testes para vitest"""
+```
+
+### A partir do código (Linux e macOS)
 
 Requisitos: [Rust 1.91+](https://rustup.rs). Para o dashboard web, também é
 preciso o Node.js 20+.

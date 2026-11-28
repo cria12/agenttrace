@@ -1,6 +1,6 @@
 [package]
 name = "ianinja-agenttrace"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.91"
 description = "A caixa-preta dos seus agentes de IA: registra sessões, tira snapshots e restaura o projeto."

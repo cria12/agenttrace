@@ -41,7 +41,7 @@ curl -s localhost:4545/api/health
 ```
 
 ```json
-{ "status": "ok", "version": "0.1.0", "project": "meu-projeto", "root": "/home/eu/meu-projeto" }
+{ "status": "ok", "version": "0.1.1", "project": "meu-projeto", "root": "/home/eu/meu-projeto" }
 ```
 
 ## `GET /api/sessions`

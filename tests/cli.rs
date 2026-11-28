@@ -410,6 +410,7 @@ fn serve_answers_json_on_localhost() {
     assert!(api404.contains("application/json"), "{api404}");
 }
 
+#[cfg(unix)]
 fn watch_json(dir: &std::path::Path, extra: &[&str]) -> Vec<serde_json::Value> {
     let out = bin()
         .args(["watch", "--no-follow", "--json", "-n", "1000"])
@@ -427,6 +428,7 @@ fn watch_json(dir: &std::path::Path, extra: &[&str]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn watch_prints_history_as_json_lines() {
     let dir = tempfile::tempdir().unwrap();
@@ -455,6 +457,7 @@ fn watch_prints_history_as_json_lines() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn watch_filters_by_session_and_limits_history() {
     let dir = tempfile::tempdir().unwrap();
@@ -494,4 +497,31 @@ fn watch_without_init_fails() {
         .current_dir(dir.path())
         .assert()
         .failure();
+}
+
+#[cfg(windows)]
+#[test]
+fn run_on_windows_uses_cmd_and_propagates_exit_code() {
+    let dir = tempfile::tempdir().unwrap();
+    bin().arg("init").current_dir(dir.path()).assert().success();
+
+    bin()
+        .args(["run", "echo hi"])
+        .current_dir(dir.path())
+        .assert()
+        .success()
+        .stdout(contains("hi"))
+        .stderr(contains("completed"));
+
+    bin()
+        .args(["run", "--agent", "meu-agente", "exit /b 7"])
+        .current_dir(dir.path())
+        .assert()
+        .code(7);
+
+    let rows = session_rows(dir.path());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].1, "completed");
+    assert_eq!(rows[1].0, "meu-agente");
+    assert_eq!(rows[1].2, Some(7));
 }

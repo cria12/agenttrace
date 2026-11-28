@@ -98,16 +98,29 @@ pub fn default_agent_name(command: &str) -> String {
     command
         .split_whitespace()
         .find(|tok| !tok.contains('='))
-        .and_then(|tok| Path::new(tok).file_name())
-        .map(|n| n.to_string_lossy().into_owned())
+        .and_then(|tok| Path::new(tok.trim_matches('"')).file_name())
+        .map(|n| strip_windows_ext(&n.to_string_lossy()).to_owned())
         .unwrap_or_else(|| "agent".into())
 }
 
+/// `claude.exe` e `codex.cmd` viram `claude` e `codex`, como no Linux.
+fn strip_windows_ext(name: &str) -> &str {
+    for ext in [".exe", ".cmd", ".bat"] {
+        if name.len() > ext.len() && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext) {
+            return &name[..name.len() - ext.len()];
+        }
+    }
+    name
+}
+
 fn shell_command(command: &str) -> Command {
+    // No Windows o comando vai cru para o `cmd.exe`: com `/S`, o cmd tira só as
+    // aspas de fora e interpreta o resto como foi digitado. Passar por `arg`
+    // escaparia as aspas internas no padrão do MSVCRT, que o cmd não entende.
     #[cfg(windows)]
     {
         let mut c = Command::new("cmd");
-        c.arg("/C").arg(command);
+        c.args(["/D", "/S", "/C"]).raw_arg(format!("\"{command}\""));
         c
     }
     #[cfg(not(windows))]
@@ -478,6 +491,8 @@ mod tests {
         assert_eq!(default_agent_name("claude"), "claude");
         assert_eq!(default_agent_name("  claude -p 'oi'"), "claude");
         assert_eq!(default_agent_name("/usr/local/bin/codex --x"), "codex");
+        assert_eq!(default_agent_name("claude.EXE -p oi"), "claude");
+        assert_eq!(default_agent_name("\"codex.cmd\" exec"), "codex");
         assert_eq!(default_agent_name("FOO=1 BAR=2 aider ."), "aider");
         assert_eq!(default_agent_name("A=1"), "agent");
     }
@@ -848,6 +863,70 @@ mod tests {
                 .unwrap();
             assert_eq!(status, "failed");
             assert_eq!(payloads(&ws, &id, kind::ERROR).len(), 1);
+        }
+    }
+
+    #[cfg(windows)]
+    mod windows {
+        use super::super::*;
+        use crate::workspace;
+        use std::fs;
+
+        fn project() -> (tempfile::TempDir, Workspace) {
+            let dir = tempfile::tempdir().unwrap();
+            let (ws, _) = workspace::init(dir.path()).unwrap();
+            (dir, ws)
+        }
+
+        fn opts(command: &str) -> RunOptions {
+            RunOptions {
+                command: command.into(),
+                agent_name: None,
+                echo: false,
+            }
+        }
+
+        fn payloads(ws: &Workspace, id: &str, kind: &str) -> Vec<String> {
+            session::events(&db::open(&ws.database()).unwrap(), id)
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.kind == kind)
+                .map(|e| e.payload.unwrap_or_default().trim_end().to_string())
+                .collect()
+        }
+
+        #[tokio::test]
+        async fn runs_through_cmd_and_keeps_exit_code() {
+            let (_d, ws) = project();
+            let out = run(&ws, opts("(echo hello)& (echo oops)1>&2& exit /b 3"))
+                .await
+                .unwrap();
+            assert_eq!(out.status, SessionStatus::Failed);
+            assert_eq!(out.exit_code, Some(3));
+            assert_eq!(out.signal, None);
+            assert_eq!(payloads(&ws, &out.session_id, kind::STDOUT), ["hello"]);
+            assert_eq!(payloads(&ws, &out.session_id, kind::STDERR), ["oops"]);
+        }
+
+        #[tokio::test]
+        async fn passes_inner_quotes_untouched() {
+            let (_d, ws) = project();
+            let out = run(&ws, opts(r#"echo "a  b" & echo %AGENTTRACE_SESSION_ID%"#))
+                .await
+                .unwrap();
+            assert_eq!(out.status, SessionStatus::Completed);
+            let lines = payloads(&ws, &out.session_id, kind::STDOUT);
+            assert_eq!(lines[0], r#""a  b""#);
+            assert_eq!(lines[1], out.session_id);
+        }
+
+        #[tokio::test]
+        async fn records_files_written_by_the_agent() {
+            let (_d, ws) = project();
+            let out = run(&ws, opts("(echo novo)> after.txt")).await.unwrap();
+            assert_eq!(out.status, SessionStatus::Completed);
+            let text = fs::read_to_string(ws.project_root.join("after.txt")).unwrap();
+            assert_eq!(text.trim_end(), "novo");
         }
     }
 }

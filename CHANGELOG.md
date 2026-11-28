@@ -6,6 +6,15 @@ Todas as mudanças relevantes do AgentTrace ficam aqui. O formato segue
 
 ## [Não lançado]
 
+## [0.1.1] - 2026-11-28
+
+### Adicionado
+- Suporte a Windows: `run` executa o comando pelo `cmd.exe`, o nome padrão do
+  agente ignora `.exe`/`.cmd`/`.bat` e a CI roda os testes no Windows.
+- Binário `x86_64-pc-windows-msvc` (`.zip` + `.sha256`) nas releases.
+- `install.ps1`: instalador para PowerShell. Baixa da release ou compila com
+  `-FromSource`; `-Uninstall` desfaz.
+
 ## [0.1.0] - 2026-11-27
 
 Primeira versão pública.
@@ -23,5 +32,6 @@ Primeira versão pública.
   embutido no binário, acessível só por `127.0.0.1`.
 - Instalador `install.sh`, CI no GitHub Actions e documentação em `docs/`.
 
-[Não lançado]: https://github.com/cria12/agenttrace/compare/v0.1.0...HEAD
+[Não lançado]: https://github.com/cria12/agenttrace/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/cria12/agenttrace/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/cria12/agenttrace/releases/tag/v0.1.0

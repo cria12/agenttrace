@@ -61,8 +61,9 @@ Três tabelas:
 
 1. cria a sessão `active` e grava `session_started`;
 2. tira o snapshot `pre_run` e grava `snapshot_created`;
-3. liga o watcher (inotify no Linux, FSEvents no macOS);
-4. inicia `sh -c "<comando>"` na raiz do projeto com `AGENTTRACE_SESSION_ID`
+3. liga o watcher (inotify no Linux, FSEvents no macOS, ReadDirectoryChangesW
+   no Windows);
+4. inicia `sh -c "<comando>"` (no Windows, `cmd /D /S /C "<comando>"`) na raiz do projeto com `AGENTTRACE_SESSION_ID`
    definido e grava `process_spawned` com o PID;
 5. lê stdout e stderr linha a linha, repassa para o terminal e grava cada linha;
 6. o watcher agrupa eventos em janelas de 50 ms e compara o hash do conteúdo

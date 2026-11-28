@@ -18,6 +18,13 @@ Se aparecer `command not found` depois, é porque `~/.local/bin` não está no
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
 ```
 
+No Windows, rode no PowerShell. O instalador baixa o binário pronto e ajusta o
+`PATH`; depois, abra um terminal novo:
+
+```powershell
+irm https://raw.githubusercontent.com/cria12/agenttrace/main/install.ps1 | iex
+```
+
 ## 2. Preparar o projeto
 
 ```bash
@@ -45,6 +52,13 @@ Coloque o comando do agente entre aspas:
 
 ```bash
 ianinja-agenttrace run "claude -p 'adicione testes para utils.ts'"
+```
+
+No Windows o comando passa pelo `cmd.exe`, que não entende aspas simples. Use
+aspas duplas, dobradas no PowerShell:
+
+```powershell
+ianinja-agenttrace run "claude -p ""adicione testes para utils.ts"""
 ```
 
 Para testar sem gastar tokens, use o agente de demonstração do repositório:
