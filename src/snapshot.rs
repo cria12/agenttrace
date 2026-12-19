@@ -130,6 +130,7 @@ pub fn from_hex(s: &str) -> Option<Vec<u8>> {
 }
 
 /// Converte bytes de um nome (ou destino de link) em texto + hex opcional.
+#[cfg(unix)]
 fn text_and_raw(bytes: &[u8]) -> (String, Option<String>) {
     match std::str::from_utf8(bytes) {
         Ok(s) if !s.contains('\\') => (s.to_owned(), None),

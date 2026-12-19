@@ -986,7 +986,12 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let p = Project::new();
         let name = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
-        fs::write(p.path(".").join(name), "v1").unwrap();
+        // APFS (macOS) e alguns outros sistemas de arquivos recusam nomes que
+        // não são UTF-8 válido: lá esse caso nem pode acontecer.
+        if let Err(e) = fs::write(p.path(".").join(name), "v1") {
+            eprintln!("pulando: o sistema de arquivos recusa nomes não UTF-8 ({e})");
+            return;
+        }
         let before = p.run_snapshot();
         fs::write(p.path(".").join(name), "v2").unwrap();
         let novo = std::ffi::OsStr::from_bytes(b"novo\xff.txt");
