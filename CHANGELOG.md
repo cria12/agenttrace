@@ -6,6 +6,8 @@ Todas as mudanças relevantes do AgentTrace ficam aqui. O formato segue
 
 ## [Não lançado]
 
+## [0.1.2] - 2026-12-20
+
 ### Adicionado
 - `autosave`: tira um snapshot sozinho assim que um agente de IA abre no
   projeto, mesmo sem `run`. Reconhece claude, codex, aider, gemini,
@@ -32,6 +34,7 @@ Todas as mudanças relevantes do AgentTrace ficam aqui. O formato segue
 - `/api/events?session=<id>` com uma sessão inexistente devolve 404 em vez de
   uma lista vazia.
 - "1 mudanças registradas" no `run` e no dashboard.
+- O build no Windows quebrava com `-D warnings` por uma função sem uso.
 
 ## [0.1.1] - 2026-11-28
 
@@ -59,6 +62,7 @@ Primeira versão pública.
   embutido no binário, acessível só por `127.0.0.1`.
 - Instalador `install.sh`, CI no GitHub Actions e documentação em `docs/`.
 
-[Não lançado]: https://github.com/cria12/agenttrace/compare/v0.1.1...HEAD
+[Não lançado]: https://github.com/cria12/agenttrace/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/cria12/agenttrace/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/cria12/agenttrace/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/cria12/agenttrace/releases/tag/v0.1.0

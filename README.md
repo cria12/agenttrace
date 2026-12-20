@@ -54,7 +54,7 @@ Baixe o arquivo do seu sistema em
 `ianinja-agenttrace` em uma pasta do `PATH`:
 
 ```bash
-tar xzf ianinja-agenttrace-v0.1.1-x86_64-unknown-linux-gnu.tar.gz
+tar xzf ianinja-agenttrace-v0.1.2-x86_64-unknown-linux-gnu.tar.gz
 install -m 0755 ianinja-agenttrace-*/ianinja-agenttrace ~/.local/bin/
 ```
 
@@ -74,7 +74,7 @@ Ou à mão: baixe `ianinja-agenttrace-<versão>-x86_64-pc-windows-msvc.zip` em
 
 | Opção do `install.ps1` | Efeito |
 |---|---|
-| `-Version v0.1.1` | Instala uma release específica |
+| `-Version v0.1.2` | Instala uma release específica |
 | `-InstallDir DIR` | Instala em outra pasta |
 | `-FromSource` | Compila com `cargo` a partir do repositório clonado |
 | `-NoDashboard` | Com `-FromSource`, pula o build do dashboard |
